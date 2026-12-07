@@ -1,0 +1,1447 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HumanGate · 人审 agent 的收件箱（原型）</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  color-scheme:light;
+  --bg:#F7F8FA;--surface:#FFFFFF;--surface2:#F9FAFB;
+  --border:#E4E7EC;--border2:#D0D5DD;
+  --text:#101828;--text2:#475467;--text3:#98A2B3;
+  --accent:#2563EB;--accent-soft:#EFF4FF;
+  --danger:#B42318;--danger-soft:#FEF3F2;
+  --warn:#B54708;--warn-soft:#FFFAEB;
+  --ok:#067647;--ok-soft:#ECFDF3;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  --shadow-card:0 1px 2px rgba(16,24,40,.04),0 18px 40px -28px rgba(16,24,40,.22);
+  --shadow-pop:0 20px 44px -18px rgba(16,24,40,.32);
+}
+html,body{height:100%}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.6;display:flex;flex-direction:column;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit}
+button:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+main:focus{outline:none}
+[hidden]{display:none!important}
+
+/* ---------- top bar ---------- */
+header{display:flex;align-items:center;gap:14px;padding:0 22px;height:58px;background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0;position:relative;z-index:20}
+.brand{font-size:15px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:7px;white-space:nowrap}
+.mark{width:16px;height:16px;border-radius:4px;background:var(--accent);position:relative;flex-shrink:0}
+.mark::after{content:"";position:absolute;left:4px;top:4px;width:8px;height:8px;border-radius:2px;background:#fff}
+.proto{font-size:10px;font-weight:500;color:var(--text3);border:1px solid var(--border);border-radius:4px;padding:0 5px;line-height:16px;letter-spacing:.04em}
+.summary{display:flex;align-items:center;gap:9px;border:0;background:none;padding:6px 8px;border-radius:7px;cursor:pointer;min-width:0;text-align:left}
+.summary:hover{background:var(--surface2)}
+.s-main{font-size:13px;color:var(--text2);white-space:nowrap}
+.s-main b{font-size:15px;color:var(--text);font-weight:600}
+.s-pills{display:flex;gap:5px}
+.mini{font-size:10.5px;font-family:var(--mono);padding:1px 6px;border-radius:4px;line-height:16px;white-space:nowrap}
+.mini.p0{background:var(--danger-soft);color:var(--danger)}
+.mini.p1{background:var(--warn-soft);color:var(--warn)}
+.mini.p2{background:var(--surface2);color:var(--text2);border:1px solid var(--border)}
+.s-time{font-size:11px;color:var(--text3);font-family:var(--mono);white-space:nowrap}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.unsent{display:flex;align-items:center;gap:6px;height:30px;padding:0 9px;border:1px solid var(--warn-soft);border-radius:7px;background:var(--warn-soft);color:var(--warn);font-size:11.5px;cursor:pointer;white-space:nowrap}
+.unsent:hover{filter:brightness(.97)}
+.unsent .dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0}
+.qbtn{display:flex;align-items:center;gap:7px;height:30px;padding:0 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-size:12px;color:var(--text2);cursor:pointer;white-space:nowrap}
+.qbtn:hover{background:var(--surface2);color:var(--text)}
+.qbtn b{min-width:18px;height:18px;border-radius:5px;background:var(--accent-soft);color:var(--accent);font-size:11px;font-family:var(--mono);display:flex;align-items:center;justify-content:center;padding:0 4px}
+.icon{width:30px;height:30px;border:1px solid var(--border);background:var(--surface);border-radius:7px;color:var(--text2);font-size:12px;cursor:pointer;font-family:var(--mono);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.icon:hover{background:var(--surface2);color:var(--text)}
+
+/* ---------- stage ---------- */
+main{flex:1;overflow-y:auto;display:flex;justify-content:center;align-items:flex-start;padding:28px 20px 52px}
+.wrap{width:100%;max-width:720px;margin:auto}
+.hint{font-size:11px;color:var(--text3);margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.hint b{font-weight:500;color:var(--text2)}
+.hint kbd{font-size:10px}
+
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:26px 30px 26px;position:relative;box-shadow:var(--shadow-card);animation:in .18s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+.meta{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text3);margin-bottom:14px;flex-wrap:wrap}
+.pill{padding:1px 7px;border-radius:4px;font-size:11px;font-weight:600;line-height:18px;white-space:nowrap}
+.p0{background:var(--danger-soft);color:var(--danger)}
+.p1{background:var(--warn-soft);color:var(--warn)}
+.p2{background:var(--surface2);color:var(--text2);border:1px solid var(--border)}
+.sep{width:1px;height:11px;background:var(--border2);flex-shrink:0}
+.cost{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--text2);background:var(--surface2);border:1px solid var(--border);padding:1px 7px;border-radius:5px;line-height:18px;white-space:nowrap}
+.cost.meeting{background:var(--warn-soft);border-color:transparent;color:var(--warn)}
+
+h1{font-size:22px;line-height:1.45;font-weight:600;letter-spacing:-.01em;color:var(--text);margin-bottom:16px}
+
+.why{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:14px 16px;margin-bottom:16px}
+.why .lbl{font-size:11px;color:var(--text3);margin-bottom:5px;display:flex;align-items:center;gap:6px}
+.why .lbl::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--accent);flex-shrink:0}
+.why p{font-size:13.5px;line-height:1.7;color:var(--text2)}
+.why p.missing{color:var(--text3)}
+
+.ask{border:1px solid var(--border);border-radius:8px;padding:14px 16px 15px;background:var(--surface)}
+.ask .lbl{font-size:11px;color:var(--text3);margin-bottom:9px}
+.ask ol{list-style:none;counter-reset:n}
+.ask li{counter-increment:n;position:relative;padding-left:24px;font-size:13.5px;line-height:1.65;color:var(--text);margin-bottom:7px}
+.ask li:last-child{margin-bottom:0}
+.ask li::before{content:counter(n);position:absolute;left:0;top:2px;width:16px;height:16px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-size:10px;font-weight:600;display:flex;align-items:center;justify-content:center;font-family:var(--mono)}
+.ask .empty{font-size:13px;color:var(--text2);line-height:1.6}
+
+details{margin-top:14px}
+summary{cursor:pointer;font-size:12px;color:var(--text3);list-style:none;user-select:none;display:flex;align-items:center;gap:5px}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"\203A";display:inline-block;font-size:14px;transition:transform .15s;transform:rotate(0)}
+details[open] summary::before{transform:rotate(90deg)}
+summary:hover{color:var(--text2)}
+details pre{margin-top:10px;font-family:var(--mono);font-size:12px;line-height:1.7;color:var(--text2);white-space:pre-wrap;background:var(--surface2);padding:12px 14px;border-radius:6px;border:1px solid var(--border)}
+
+/* ---------- decision bar ---------- */
+.decide{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:22px;padding-top:18px;border-top:1px solid var(--border)}
+.dbtn{appearance:none;text-align:left;border:1px solid var(--border2);background:var(--surface);border-radius:9px;padding:10px 11px 9px;cursor:pointer;display:flex;flex-direction:column;gap:5px;transition:background .12s,border-color .12s,transform .12s;min-width:0}
+.dbtn:hover{background:var(--surface2)}
+.dbtn:active{transform:translateY(1px)}
+.dtop{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.dt{font-size:13px;font-weight:600;white-space:nowrap}
+.ds{font-size:11px;color:var(--text3);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dbtn kbd{flex-shrink:0}
+.dbtn.approve{background:var(--accent);border-color:var(--accent);box-shadow:0 1px 2px rgba(37,99,235,.22)}
+.dbtn.approve .dt{color:#fff}
+.dbtn.approve .ds{color:rgba(255,255,255,.74)}
+.dbtn.approve kbd{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.3);color:#fff}
+.dbtn.approve:hover{background:var(--accent);filter:brightness(.96)}
+.dbtn.changes .dt{color:var(--danger)}
+.dbtn.clarify .dt{color:var(--warn)}
+.skip-hint{text-align:center;font-size:11px;color:var(--text3);margin-top:10px}
+.skip-hint kbd{font-size:10px}
+.skip-hint b{font-weight:500;color:var(--text2)}
+
+/* ---------- footer ---------- */
+footer{flex-shrink:0;border-top:1px solid var(--border);padding:0 22px;height:46px;display:flex;gap:16px;align-items:center;justify-content:center;flex-wrap:wrap;font-size:12px;color:var(--text3);background:var(--surface)}
+footer .div{width:1px;height:12px;background:var(--border2)}
+kbd{display:inline-block;min-width:18px;text-align:center;padding:1px 5px;border:1px solid var(--border2);border-radius:4px;background:var(--surface2);font-family:var(--mono);font-size:10.5px;color:var(--text2);margin-right:4px;line-height:16px}
+footer span:last-child kbd{margin-right:4px}
+
+/* ---------- receipt ---------- */
+.receipt{position:fixed;left:50%;bottom:62px;transform:translateX(-50%);z-index:70;display:none;width:max-content;max-width:min(440px,calc(100vw - 28px))}
+.receipt.show{display:flex;align-items:flex-start;gap:10px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:11px 12px;box-shadow:var(--shadow-pop);animation:rise .18s ease-out}
+@keyframes rise{from{opacity:0;transform:translateX(-50%) translateY(7px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
+.rc-ico{width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0;margin-top:1px;font-family:var(--mono)}
+.receipt.ok .rc-ico{background:var(--ok-soft);color:var(--ok)}
+.receipt.warn .rc-ico{background:var(--warn-soft);color:var(--warn)}
+.receipt.bad .rc-ico{background:var(--danger-soft);color:var(--danger)}
+.receipt.load .rc-ico{background:var(--accent-soft);color:var(--accent)}
+.rc-body{min-width:0;flex:1}
+.rc-body b{display:block;font-size:13px;font-weight:600;color:var(--text);line-height:1.4}
+.rc-body>span{display:block;font-size:11.5px;color:var(--text2);line-height:1.5;margin-top:2px}
+.rc-acts{display:flex;gap:6px;margin-top:7px}
+.rc-btn{font-size:11px;padding:3px 9px;border:1px solid var(--border2);border-radius:5px;background:var(--surface);color:var(--text);cursor:pointer}
+.rc-btn:hover{background:var(--surface2)}
+.rc-x{border:0;background:none;color:var(--text3);font-size:15px;line-height:1;cursor:pointer;padding:1px 2px;flex-shrink:0}
+.rc-x:hover{color:var(--text2)}
+.spin{width:11px;height:11px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite;display:inline-block}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ---------- drawer ---------- */
+.scrim{position:fixed;inset:0;background:rgba(16,24,40,.38);opacity:0;pointer-events:none;transition:opacity .2s;z-index:50}
+.scrim.show{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(404px,100vw);background:var(--surface);border-left:1px solid var(--border);box-shadow:-28px 0 56px -30px rgba(16,24,40,.3);transform:translateX(102%);transition:transform .24s cubic-bezier(.2,.8,.2,1);z-index:55;display:flex;flex-direction:column}
+.drawer.open{transform:none}
+body.drawer-open main{overflow:hidden}
+.d-head{padding:18px 18px 0;flex-shrink:0}
+.d-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:11px}
+.d-title{font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px}
+.d-close{width:26px;height:26px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text3);font-size:15px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.d-close:hover{background:var(--surface2);color:var(--text)}
+.d-prog{display:flex;align-items:center;gap:10px;margin-bottom:13px}
+.d-prog .track{flex:1;height:4px;background:var(--border);border-radius:2px;overflow:hidden}
+.d-prog .track i{display:block;height:100%;width:0;background:var(--accent);transition:width .35s ease}
+.d-prog span{font-size:10.5px;color:var(--text3);font-family:var(--mono);white-space:nowrap}
+.tabs{display:flex;gap:2px;padding:0 14px;border-bottom:1px solid var(--border);flex-shrink:0}
+.tab{appearance:none;border:0;background:none;padding:9px 8px 10px;font-size:12px;color:var(--text3);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;display:flex;align-items:center;gap:5px}
+.tab b{font-family:var(--mono);font-size:10.5px;font-weight:500;color:var(--text3);background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:0 4px;line-height:15px}
+.tab.on{color:var(--text);border-bottom-color:var(--accent)}
+.tab.on b{background:var(--accent-soft);border-color:transparent;color:var(--accent)}
+.d-list{flex:1;overflow-y:auto;padding:10px 12px 16px}
+.q-item{display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border-radius:8px;border:1px solid transparent;position:relative;width:100%;text-align:left;background:none;color:inherit;font:inherit}
+.q-item+.q-item{margin-top:1px}
+button.q-item{cursor:pointer}
+.q-item:hover{background:var(--surface2)}
+.q-item.sel{background:var(--surface2);box-shadow:inset 2px 0 0 var(--accent)}
+.q-pri{flex-shrink:0;margin-top:1px}
+.q-main{flex:1;min-width:0}
+.q-title{font-size:12.5px;line-height:1.45;color:var(--text);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.q-meta{display:block;font-size:10.5px;color:var(--text3);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.q-now{font-size:9.5px;color:var(--accent);background:var(--accent-soft);border-radius:4px;padding:0 4px;line-height:15px;flex-shrink:0;margin-top:1px;white-space:nowrap}
+.q-act{font-size:10.5px;padding:3px 7px;border:1px solid var(--border2);border-radius:5px;background:var(--surface);color:var(--text2);cursor:pointer;flex-shrink:0;white-space:nowrap}
+.q-act:hover{background:var(--surface2);color:var(--text)}
+.q-act.warn{color:var(--warn);border-color:var(--warn-soft);background:var(--warn-soft)}
+.q-badge{font-size:10px;font-weight:600;border-radius:4px;padding:1px 6px;line-height:16px;flex-shrink:0;margin-top:1px;white-space:nowrap}
+.q-badge.ok{background:var(--ok-soft);color:var(--ok)}
+.q-badge.bad{background:var(--danger-soft);color:var(--danger)}
+.q-badge.warn{background:var(--warn-soft);color:var(--warn)}
+.q-badge.neutral{background:var(--surface2);color:var(--text2);border:1px solid var(--border)}
+.q-status{font-size:10px;color:var(--text3);flex-shrink:0;margin-top:2px;white-space:nowrap}
+.q-status.ok{color:var(--ok)}
+.q-status.warn{color:var(--warn)}
+.q-status.bad{color:var(--danger)}
+.q-dec{display:block}
+.q-row{display:flex;gap:9px;align-items:flex-start;cursor:pointer}
+.q-detail{padding-top:8px;margin-top:8px;border-top:1px dashed var(--border)}
+.q-note{font-size:12px;color:var(--text2);line-height:1.6;background:var(--surface2);border-radius:6px;padding:8px 10px;word-break:break-word}
+.q-detail-meta{font-size:10.5px;color:var(--text3);margin-top:6px}
+.q-actions{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.q-actions button{font-size:11px;padding:4px 9px;border:1px solid var(--border2);border-radius:5px;background:var(--surface);color:var(--text2);cursor:pointer}
+.q-actions button:hover{background:var(--surface2);color:var(--text)}
+.q-actions button.primary{color:var(--accent);border-color:var(--accent-soft);background:var(--accent-soft)}
+.q-empty{padding:40px 18px;text-align:center;font-size:12px;color:var(--text3);line-height:1.8}
+.q-empty kbd{font-size:10px}
+.unsent-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--warn-soft);color:var(--warn);border-radius:7px;padding:8px 10px;font-size:11.5px;margin-bottom:8px}
+.unsent-bar button{font-size:10.5px;padding:2px 8px;border:1px solid var(--warn-soft);border-radius:5px;background:var(--surface);color:var(--warn);cursor:pointer;white-space:nowrap}
+.unsent-bar button:hover{filter:brightness(.97)}
+.muted{color:var(--text3)}
+.d-foot{flex-shrink:0;border-top:1px solid var(--border);padding:12px 16px 14px;background:var(--surface2)}
+.proto-head{display:flex;justify-content:space-between;align-items:center;font-size:10.5px;color:var(--text3);letter-spacing:.04em;margin-bottom:8px}
+.proto-head em{font-style:normal;border:1px solid var(--border);border-radius:4px;padding:0 4px;line-height:15px;font-size:9.5px}
+.switch-row{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text2);cursor:pointer;user-select:none}
+.switch-row input{accent-color:var(--accent);width:14px;height:14px;cursor:pointer}
+.proto-btns{display:flex;gap:8px;margin-top:10px}
+.proto-btns button{flex:1;font-size:11.5px;padding:5px 8px;border:1px solid var(--border2);background:var(--surface);border-radius:6px;color:var(--text2);cursor:pointer}
+.proto-btns button:hover{background:var(--surface);color:var(--text);border-color:var(--text3)}
+.proto-note{font-size:10.5px;color:var(--text3);line-height:1.55;margin-top:8px}
+
+/* ---------- empty state ---------- */
+.empty{max-width:560px;margin:auto;text-align:center;padding:52px 6px 24px}
+.empty-mark{width:44px;height:44px;border-radius:50%;background:var(--ok-soft);color:var(--ok);display:flex;align-items:center;justify-content:center;font-size:20px;margin:0 auto 16px;font-weight:600}
+.empty h2{font-size:22px;font-weight:600;letter-spacing:-.01em;margin-bottom:6px}
+.empty .sub{color:var(--text2);font-size:13px;line-height:1.7}
+.tally{display:flex;justify-content:center;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--text2);margin-top:14px}
+.tally span{display:flex;align-items:center;gap:5px}
+.tally i{width:6px;height:6px;border-radius:50%;display:inline-block}
+.callout{margin-top:18px;background:var(--warn-soft);border-radius:9px;padding:11px 14px;font-size:12.5px;color:var(--warn);display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;text-align:left}
+.callout button{font-size:11.5px;padding:3px 9px;border:1px solid var(--warn-soft);border-radius:5px;background:var(--surface);color:var(--warn);cursor:pointer;white-space:nowrap}
+.callout button:hover{filter:brightness(.97)}
+.submit{margin-top:28px;text-align:left;border:1px solid var(--border);border-radius:10px;background:var(--surface);padding:16px 18px;box-shadow:var(--shadow-card)}
+.submit .lbl{font-size:11px;color:var(--text3);margin-bottom:8px}
+.cmd{display:flex;gap:8px;align-items:stretch}
+.cmd code{flex:1;font-family:var(--mono);font-size:11.5px;line-height:1.65;background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:9px 10px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text2);display:block;min-width:0}
+.cmd button{font-size:11.5px;padding:0 11px;border:1px solid var(--border2);border-radius:6px;background:var(--surface);color:var(--text2);cursor:pointer;white-space:nowrap}
+.cmd button:hover{background:var(--surface2);color:var(--text)}
+.submit p{font-size:11.5px;color:var(--text3);line-height:1.7;margin-top:9px}
+.submit p.alt{margin-top:5px}
+.inline{font-family:var(--mono);font-size:11px;background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:0 4px;color:var(--text2)}
+.empty-actions{display:flex;justify-content:center;gap:8px;margin-top:22px;flex-wrap:wrap}
+
+/* ---------- modal ---------- */
+.overlay{position:fixed;inset:0;background:rgba(16,24,40,.45);display:flex;align-items:center;justify-content:center;padding:24px;z-index:80}
+.overlay[hidden]{display:none}
+body.modal-open main{overflow:hidden}
+.box{background:var(--surface);border-radius:10px;padding:24px;width:100%;max-width:460px;box-shadow:var(--shadow-pop);animation:in .15s ease-out}
+.box h3{font-size:16px;font-weight:600;margin-bottom:6px}
+.box p{font-size:13px;color:var(--text2);line-height:1.7;margin-bottom:14px}
+.box p.modal-card{font-size:12px;color:var(--text3);background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:7px 9px;margin:-1px 0 12px;line-height:1.55}
+.box textarea{width:100%;min-height:92px;border:1px solid var(--border2);border-radius:6px;padding:10px 12px;font-family:var(--sans);font-size:13.5px;line-height:1.6;resize:vertical;background:var(--surface);color:var(--text);outline:none}
+.box textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.box textarea.bad{border-color:var(--danger);box-shadow:0 0 0 3px var(--danger-soft)}
+.hintline{font-size:11px;color:var(--text3);margin-top:7px}
+.acts{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;align-items:center}
+.btn{padding:6px 13px;border-radius:6px;border:1px solid var(--border2);background:var(--surface);font-size:13px;cursor:pointer;color:var(--text);font-family:var(--sans);font-weight:500}
+.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn:hover{filter:brightness(.97)}
+.btn.primary:hover{filter:brightness(.94)}
+.help-table{width:100%;font-size:13px;border-collapse:collapse;margin-bottom:4px}
+.help-table td{padding:7px 0;border-bottom:1px solid var(--border);color:var(--text2)}
+.help-table tr:last-child td{border-bottom:none}
+.help-table td:last-child{text-align:right}
+.help-table td:first-child{white-space:nowrap;padding-right:14px}
+.help-note{font-size:11px;color:var(--text3);line-height:1.7;margin:12px 0 0!important}
+
+/* ---------- responsive ---------- */
+@media(max-width:900px){
+  .s-time{display:none}
+}
+@media(max-width:760px){
+  header{padding:0 14px;gap:10px;height:54px}
+  .s-pills{display:none}
+  .summary{padding:5px 6px}
+  main{padding:18px 12px 40px}
+  .card{padding:20px 16px 20px;border-radius:10px}
+  h1{font-size:19px}
+  .meta{gap:6px;font-size:11.5px}
+  .cost{margin-left:0}
+  .decide{grid-template-columns:1fr 1fr;gap:7px}
+  .dbtn{padding:9px 10px 8px}
+  footer{padding:8px 12px;height:auto;gap:10px;font-size:11px}
+  footer .div{display:none}
+  .receipt{bottom:78px}
+  .empty{padding:34px 2px 16px}
+  .cmd{flex-direction:column}
+  .cmd button{align-self:flex-start;padding:5px 11px}
+  .box{padding:20px}
+  .overlay{padding:14px}
+}
+@media(max-width:440px){
+  .proto{display:none}
+  .summary{display:none}
+  .unsent{max-width:130px;overflow:hidden}
+  .unsent span{overflow:hidden;text-overflow:ellipsis}
+  .qbtn{padding:0 8px}
+  .dbtn .ds{font-size:10.5px}
+}
+@media(max-width:340px){
+  header{padding:0 10px;gap:6px}
+  .top-right{gap:6px}
+  .brand{gap:5px}
+  .unsent{padding:0 7px}
+  .qbtn{padding:0 7px}
+}
+@media(prefers-reduced-motion:reduce){
+  *{animation:none!important;transition:none!important}
+  .receipt.show{animation:none}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="mark"></span>HumanGate <span class="proto">原型</span></div>
+  <button class="summary" id="summaryBtn" type="button" title="打开队列">
+    <span class="s-main">待你拍板 <b id="sCount">0</b></span>
+    <span class="s-pills" id="sPills"></span>
+    <span class="s-time" id="sTime"></span>
+  </button>
+  <div class="top-right">
+    <button class="unsent" id="unsentChip" type="button" hidden title="查看没送达的裁决"><span class="dot"></span><span id="unsentText"></span></button>
+    <button class="qbtn" id="queueBtn" type="button" aria-expanded="false" aria-controls="drawer"><span>队列</span><b id="qCount">0</b></button>
+    <button class="icon" id="helpBtn" type="button" aria-label="快捷键">?</button>
+  </div>
+</header>
+
+<main id="stage" tabindex="-1"></main>
+
+<footer>
+  <span><kbd>Enter</kbd>通过</span>
+  <span><kbd>X</kbd>退回</span>
+  <span><kbd>H</kbd>搁着</span>
+  <span><kbd>C</kbd>看不懂</span>
+  <span class="div"></span>
+  <span><kbd>↓</kbd>下一张</span>
+  <span><kbd>↑</kbd>上一张</span>
+  <span><kbd>Q</kbd>队列</span>
+  <span><kbd>?</kbd>帮助</span>
+</footer>
+
+<div class="scrim" id="scrim"></div>
+
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="队列" aria-hidden="true" inert tabindex="-1">
+  <div class="d-head">
+    <div class="d-top">
+      <div class="d-title">队列</div>
+      <button class="d-close" id="drawerClose" type="button" aria-label="关闭队列">×</button>
+    </div>
+    <div class="d-prog"><div class="track"><i id="dBar"></i></div><span id="dProgText">已处理 0 / 0</span></div>
+  </div>
+  <div class="tabs" role="tablist" aria-label="队列分类">
+    <button class="tab" type="button" role="tab" data-tab="pending" aria-selected="true">待审 <b id="tabPendingCount">0</b></button>
+    <button class="tab" type="button" role="tab" data-tab="held" aria-selected="false">搁置 <b id="tabHeldCount">0</b></button>
+    <button class="tab" type="button" role="tab" data-tab="decided" aria-selected="false">已裁决 <b id="tabDecidedCount">0</b></button>
+  </div>
+  <div class="d-list" id="queueList"></div>
+  <div class="d-foot">
+    <div class="proto-head">原型控制 <em>仅演示</em></div>
+    <label class="switch-row"><input type="checkbox" id="failToggle"> 模拟投递失败</label>
+    <div class="proto-btns">
+      <button type="button" id="demoDone">一键审完</button>
+      <button type="button" id="demoReset">恢复演示</button>
+    </div>
+    <p class="proto-note">内置 12 张 demo 卡，初始含 1 张搁置、3 张已裁决。裁决只写进浏览器本地，刷新不丢；不会调用真实 humangate。</p>
+  </div>
+</aside>
+
+<div class="receipt" id="receipt" role="status" aria-live="polite"></div>
+<div id="overlay" class="overlay" hidden></div>
+
+<script>
+(function(){
+'use strict';
+
+/* ------------------------------------------------------------------
+   演示数据：12 张卡，覆盖 P0/P1/P2、不同类别与不同耗时。
+   初始预置 1 张搁置 + 3 张已裁决，让队列抽屉一打开就能看懂状态。
+------------------------------------------------------------------ */
+var CARDS = [
+{id:'jwt',p:'P0',tag:'backend',age:'2 天前',cost:'30 秒',source:'claude-code',
+title:'把生产环境 JWT 过期时间从 7 天改成 2 小时',
+why:'改完所有已登录用户会被踢下线一次。要不要挑凌晨发，还是接受白天掉线？',
+steps:['确认能否接受全员重登一次','确认移动端是否要单独处理','确认回滚开关已就绪'],
+detail:'config/auth.yaml  jwt.ttl: 168h -> 2h\n影响面：web 端约 1.2 万个活跃会话，移动端 3400。\n回滚：ttl 改回 168h 并重启 auth 服务，约 40 秒。\n我已跑过本地与预发，未发现 token 解析异常。'},
+
+{id:'captcha',p:'P0',tag:'frontend',age:'今天',cost:'2 分钟',source:'claude-code',
+title:'登录页加图形验证码，挡住脚本撞库',
+why:'加验证码会掉一部分转化率。上周撞库 3 万次，但一次都没成功。要不要为了没发生的事牺牲体验？',
+steps:['拍板要不要加','如果加，选滑块还是字符','确认灰度比例'],
+detail:'上周登录接口失败 31204 次，全部来自 6 个 IP 段。\n现有限流：单 IP 20 次/分钟。\n历史注册转化率 68%，行业加验证码后普遍掉 3~8 个点。'},
+
+{id:'retry',p:'P1',tag:'backend',age:'3 天前',cost:'30 秒',source:'workbuddy',
+title:'支付回调重试从固定 3 次改成指数退避',
+why:'新逻辑会让失败订单的最终状态延迟最多 40 分钟。对账任务能不能等这么久，只有你知道。',
+steps:['确认业务能否接受 40 分钟延迟','确认对账任务是否依赖回调时间'],
+detail:'旧：1min / 5min / 15min 固定三次。\n新：1 / 2 / 4 / 8 / 16 / 32 / 64 分钟，共 7 次。\n对账任务每天 02:00 跑，读的是订单终态。'},
+
+{id:'redis',p:'P1',tag:'ops',age:'5 天前',cost:'需开会',source:'agentbus',
+title:'Redis 6 升 7，要停机 15 分钟',
+why:'我评估过滚动升级，但集群只有 3 个节点，滚不动。停机窗口只能你定。',
+steps:['定停机窗口','通知受影响方','确认回滚镜像已备'],
+detail:'集群 3 主 3 从，Redis 6.2.7。\nRDB 大小 4.1G，加载预计 40 秒。\n滚动升级需 4 节点以上，当前不满足。\n回滚镜像 redis:6.2.7 已在本地 registry。'},
+
+{id:'paging',p:'P1',tag:'backend',age:'1 天前',cost:'30 秒',source:'claude-code',
+title:'给 /api/orders 加分页，默认 20 条',
+why:'有 2 个内部脚本在裸调这个接口，加分页会让它们只拿到第一页。要不要给它们开白名单？',
+steps:['确认这两个脚本能不能改','或者给它们开 no-limit 白名单'],
+detail:'调用方：admin-web（可改）、report-job（改造成本高）、bi-sync（未知）。\nbi-sync 的代码不在我可见范围。\n建议：默认分页 + 对 bi-sync 的 key 开 no-limit。'},
+
+{id:'flag',p:'P2',tag:'chore',age:'8 天前',cost:'10 秒',source:'agentbus',
+title:'清理 3 个已经没人用的 feature flag',
+why:'其中 new_checkout 我查不到引用，但怕有外部系统在读这个开关。',
+steps:['确认 new_checkout 是否真的废弃'],
+detail:'待清理：new_checkout / old_pricing / beta_nav\n前两个代码里零引用，第三个仅剩 1 处注释。\n外部系统读 flag 的情况我查不到。'},
+
+{id:'ci',p:'P1',tag:'ci',age:'4 天前',cost:'30 秒',source:'claude-code',
+title:'CI 从 12 分钟压到 5 分钟：并行 + 缓存',
+why:'需要把测试拆成 4 个 job，会让失败定位变难一点。速度换定位成本，你选。',
+steps:['确认能接受定位成本上升','确认 runner 配额够'],
+detail:'当前：单 job 串行，12m20s，其中安装依赖 4m。\n方案：4 job 并行 + 依赖缓存，预计 5m10s。\nrunner 配额：当前 4 并发，刚好够。'},
+
+{id:'runbook',p:'P2',tag:'docs',age:'12 天前',cost:'5 分钟',source:'workbuddy',
+title:'补一份部署 runbook，现在只有我一个人会发版',
+why:'我写了初稿，但里面 6 个步骤我不确定是不是最新流程。你过一遍比我自己猜快。',
+steps:['过一遍这 6 个步骤','指出哪里过时了'],
+detail:'初稿在 docs/deploy.md。\n第 3 步「切流量」和第 5 步「回滚」我按旧架构写的，可能已过时。\n其余 4 步我对照了最近的发布记录。'},
+
+{id:'bug500',p:'P0',tag:'bug',age:'今天',cost:'需开会',source:'claude-code',
+title:'修一个偶发 500，一周只出现 3 次，日志不全',
+why:'复现不了。要么加日志等下次，要么直接猜着改。我倾向加日志，但那要等一周。',
+steps:['选：加日志等 1 周，还是直接改猜的那处'],
+detail:'3 次都发生在 14:00-15:00，都带同一个 header。\n栈顶是 db pool timeout，但连接数看着正常。\n怀疑点：连接池泄漏，但没有证据。'},
+
+{id:'storage',p:'P1',tag:'infra',age:'6 天前',cost:'2 分钟',source:'codex',
+title:'图片上传从本地盘改对象存储',
+why:'要迁移 4.2 万张历史图，迁移期间新图走哪边要定。双写还是停机，成本不一样。',
+steps:['定迁移期双写还是停机','确认存储成本'],
+detail:'历史图 4.2 万张，约 38G。\n对象存储报价约 0.12 元/G/月，月增约 4.6 元。\n双写改造约 1 天，停机迁移约 20 分钟。'},
+
+{id:'audit',p:'P2',tag:'security',age:'9 天前',cost:'30 秒',source:'agentbus',
+title:'后台加审计日志：谁改了订单金额',
+why:'会多写一张表，每天约 2 万行。保留多久、记不记字段级 diff，影响存储和查询。',
+steps:['确认保留多久','确认要不要记字段级 diff'],
+detail:'预估：2 万行/天，单行约 400 字节，年增约 2.9G。\n字段级 diff 会让单行涨到约 1.2K，年增约 8.7G。'},
+
+{id:'index',p:'P1',tag:'db',age:'3 天前',cost:'需开会',source:'claude-code',
+title:'给 orders 加复合索引，建索引期间锁表约 20 分钟',
+why:'低峰期执行也有风险，上次锁表出过事故。要不要上 online DDL 工具，得你点头。',
+steps:['定执行窗口','用 pt-online-schema-change 还是直接建'],
+detail:'表 1800 万行，目标索引 (tenant_id, status, created_at)。\n直接建：锁表约 20 分钟，低峰期可接受但上次出过事。\npt-osc：不锁表，耗时约 90 分钟，需额外磁盘约 6G。'}
+];
+
+var PRI = {P0:0,P1:1,P2:2};
+var STORE = 'humangate.proto.v1';
+var CMD = "echo '{\"title\":\"把 JWT 改成 2 小时\",\"why\":\"全员重登一次\",\"priority\":\"P0\"}' | humangate add";
+var ACTION = {
+  approved:{label:'通过',badge:'ok',dest:'已写回 outbox · agent 可以继续'},
+  changes:{label:'退回',badge:'bad',dest:'已写回 outbox · agent 会看到'},
+  hold:{label:'搁着',badge:'neutral',dest:'在「搁置」里，随时捡回来'},
+  clarify:{label:'看不懂',badge:'warn',dest:'这句话成了它的下一轮任务'}
+};
+
+var state = {
+  decisions: loadDecisions(),
+  currentId: null,
+  queueOpen: false,
+  tab: 'pending',
+  sel: 0,
+  expanded: null,
+  modal: null,
+  busy: false,
+  failMode: false,
+  receiptId: null
+};
+
+var stage = document.getElementById('stage');
+var overlay = document.getElementById('overlay');
+var drawer = document.getElementById('drawer');
+var scrim = document.getElementById('scrim');
+var queueList = document.getElementById('queueList');
+var receiptEl = document.getElementById('receipt');
+var sCount = document.getElementById('sCount');
+var sPills = document.getElementById('sPills');
+var sTime = document.getElementById('sTime');
+var qCount = document.getElementById('qCount');
+var unsentChip = document.getElementById('unsentChip');
+var unsentText = document.getElementById('unsentText');
+var queueBtn = document.getElementById('queueBtn');
+var summaryBtn = document.getElementById('summaryBtn');
+var helpBtn = document.getElementById('helpBtn');
+var drawerClose = document.getElementById('drawerClose');
+var tabPending = document.querySelector('[data-tab="pending"]');
+var tabHeld = document.querySelector('[data-tab="held"]');
+var tabDecided = document.querySelector('[data-tab="decided"]');
+var tabPendingCount = document.getElementById('tabPendingCount');
+var tabHeldCount = document.getElementById('tabHeldCount');
+var tabDecidedCount = document.getElementById('tabDecidedCount');
+var dBar = document.getElementById('dBar');
+var dProgText = document.getElementById('dProgText');
+var failToggle = document.getElementById('failToggle');
+var demoDoneBtn = document.getElementById('demoDone');
+var demoResetBtn = document.getElementById('demoReset');
+var receiptTimer = null;
+
+/* ---------------- storage ---------------- */
+
+function seedDecisions(){
+  var n = Date.now(), H = 36e5, D = 864e5;
+  return {
+    redis:{action:'hold',note:'',at:n-3*D,delivery:'saved',attempts:0},
+    ci:{action:'approved',note:'',at:n-26*H,delivery:'saved',attempts:0},
+    flag:{action:'changes',note:'',at:n-2*D,delivery:'saved',attempts:0},
+    audit:{action:'clarify',note:'保留多久？有没有合规要求？',at:n-20*H,delivery:'saved',attempts:0}
+  };
+}
+
+function loadDecisions(){
+  var raw = null;
+  try { raw = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch(e){ raw = null; }
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    var out = {};
+    CARDS.forEach(function(c){
+      var r = raw[c.id];
+      if (r && typeof r === 'object' && ACTION[r.action]) {
+        var d = r.delivery;
+        if (d !== 'saved' && d !== 'failed' && d !== 'retrying' && d !== 'sending') d = 'saved';
+        if (d === 'sending' || d === 'retrying') d = 'failed';
+        out[c.id] = {
+          action:r.action,
+          note:String(r.note || ''),
+          at:Number(r.at) || Date.now(),
+          delivery:d,
+          attempts:Number(r.attempts) || 0,
+          recovered:!!r.recovered
+        };
+      }
+    });
+    return out;
+  }
+  var seed = seedDecisions();
+  try { localStorage.setItem(STORE, JSON.stringify(seed)); } catch(e){}
+  return seed;
+}
+
+function save(){
+  try { localStorage.setItem(STORE, JSON.stringify(state.decisions)); } catch(e){}
+}
+
+/* ---------------- helpers ---------------- */
+
+function esc(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function(m){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m];
+  });
+}
+function cardById(id){
+  for (var i=0;i<CARDS.length;i++) if (CARDS[i].id === id) return CARDS[i];
+  return null;
+}
+function isPending(id){ return !state.decisions[id]; }
+function byPriority(a,b){
+  var d = (PRI[a.p] == null ? 9 : PRI[a.p]) - (PRI[b.p] == null ? 9 : PRI[b.p]);
+  return d || (CARDS.indexOf(a) - CARDS.indexOf(b));
+}
+function pendingCards(){ return CARDS.filter(function(c){ return isPending(c.id); }).sort(byPriority); }
+function heldCards(){
+  return CARDS.filter(function(c){ var r = state.decisions[c.id]; return r && r.action === 'hold'; })
+    .sort(function(a,b){ return state.decisions[b.id].at - state.decisions[a.id].at; });
+}
+function decidedCards(){
+  return CARDS.filter(function(c){ var r = state.decisions[c.id]; return r && r.action !== 'hold'; })
+    .sort(function(a,b){ return state.decisions[b.id].at - state.decisions[a.id].at; });
+}
+function unsentCards(){
+  return CARDS.filter(function(c){
+    var r = state.decisions[c.id];
+    return r && (r.delivery === 'failed' || r.delivery === 'retrying');
+  });
+}
+function currentCard(){
+  if (!state.currentId) return null;
+  var c = cardById(state.currentId);
+  return c && isPending(c.id) ? c : null;
+}
+function costText(c){
+  var raw = c.cost || '30 秒';
+  return /^(需|要)/.test(raw) ? raw : '约 ' + raw;
+}
+function costMinutes(c){
+  var s = String(c.cost || '');
+  if (/^(需|要)/.test(s)) return null;
+  var m = s.match(/(\d+(?:\.\d+)?)\s*秒/);
+  if (m) return parseFloat(m[1]) / 60;
+  m = s.match(/(\d+(?:\.\d+)?)\s*分/);
+  if (m) return parseFloat(m[1]);
+  return 0.5;
+}
+function estimate(list){
+  var total = 0, meeting = 0;
+  list.forEach(function(c){
+    var m = costMinutes(c);
+    if (m === null) meeting++; else total += m;
+  });
+  var parts = [];
+  if (total > 0) parts.push('约 ' + Math.max(1, Math.round(total)) + ' 分钟');
+  if (meeting) parts.push(meeting + ' 张需开会');
+  return parts.join(' · ');
+}
+function srcLabel(s){
+  var map = {'claude-code':'Claude Code','workbuddy':'WorkBuddy','agentbus':'AgentBus','codex':'Codex'};
+  return map[s] || s;
+}
+function rel(ts){
+  var d = Date.now() - ts;
+  if (d < 60e3) return '刚刚';
+  if (d < 36e5) return Math.floor(d/60e3) + ' 分钟前';
+  if (d < 864e5) return Math.floor(d/36e5) + ' 小时前';
+  if (d < 7*864e5) return Math.floor(d/864e5) + ' 天前';
+  var dt = new Date(ts);
+  return (dt.getMonth()+1) + '月' + dt.getDate() + '日';
+}
+function clock(ts){
+  var d = new Date(ts);
+  return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+}
+function deliveryInfo(r){
+  if (r.delivery === 'saved') return {cls:'ok',text:'已存盘',long:'已写回 outbox'};
+  if (r.delivery === 'retrying') return {cls:'warn',text:'重试中',long:'正在重试送达'};
+  if (r.delivery === 'sending') return {cls:'warn',text:'存盘中',long:'正在写回 outbox'};
+  return {cls:'bad',text:'没送达',long:'没送达，已存在本地'};
+}
+
+/* ---------------- card view ---------------- */
+
+function cardHTML(c, list){
+  var idx = 0;
+  for (var i=0;i<list.length;i++) if (list[i].id === c.id) { idx = i; break; }
+  var steps = (c.steps || []).map(function(s){ return '<li>' + esc(s) + '</li>'; }).join('');
+  var why = c.why
+    ? '<div class="why"><div class="lbl">为什么停在你这里</div><p>' + esc(c.why) + '</p></div>'
+    : '<div class="why"><div class="lbl">为什么停在你这里</div><p class="missing">这张卡没写原因——agent 该补一句。</p></div>';
+  var stepsBlock = steps
+    ? '<div class="ask"><div class="lbl">要你做的</div><ol>' + steps + '</ol></div>'
+    : '<div class="ask"><div class="lbl">要你做的</div><p class="empty">这张卡没写清要人做什么。按 <b>C</b> 让它补。</p></div>';
+  var detail = c.detail
+    ? '<details><summary>技术细节</summary><pre>' + esc(c.detail) + '</pre></details>'
+    : '';
+  var source = c.source ? '<span class="sep"></span><span>来自 ' + esc(srcLabel(c.source)) + '</span>' : '';
+  var age = c.age ? '<span class="sep"></span><span>' + esc(c.age) + '</span>' : '';
+  var meeting = /^(需|要)/.test(c.cost || '');
+  return '<div class="wrap">'
+    + '<div class="hint"><span>AGENT 交上来的活 · 一次一张</span>'
+    + '<span>第 <b>' + (idx+1) + '</b> / ' + list.length + ' 张 · <b>↓</b> 跳过不裁决</span></div>'
+    + '<article class="card" id="card">'
+      + '<div class="meta">'
+        + '<span class="pill ' + (c.p || 'P1').toLowerCase() + '">' + esc(c.p || 'P1') + '</span>'
+        + '<span>' + esc(c.tag || 'task') + '</span>'
+        + source + age
+        + '<span class="cost' + (meeting ? ' meeting' : '') + '">' + esc(costText(c)) + '</span>'
+      + '</div>'
+      + '<h1>' + esc(c.title) + '</h1>'
+      + why + stepsBlock + detail
+      + '<div class="decide" role="group" aria-label="裁决这张卡">'
+        + '<button type="button" class="dbtn approve" data-action="approved" aria-keyshortcuts="Enter">'
+          + '<span class="dtop"><span class="dt">通过</span><kbd>Enter</kbd></span>'
+          + '<span class="ds">让它上线</span></button>'
+        + '<button type="button" class="dbtn changes" data-action="changes" aria-keyshortcuts="X">'
+          + '<span class="dtop"><span class="dt">退回</span><kbd>X</kbd></span>'
+          + '<span class="ds">还要改</span></button>'
+        + '<button type="button" class="dbtn hold" data-action="hold" aria-keyshortcuts="H">'
+          + '<span class="dtop"><span class="dt">搁着</span><kbd>H</kbd></span>'
+          + '<span class="ds">今天不碰</span></button>'
+        + '<button type="button" class="dbtn clarify" data-action="clarify" aria-keyshortcuts="C">'
+          + '<span class="dtop"><span class="dt">看不懂</span><kbd>C</kbd></span>'
+          + '<span class="ds">写一句卡在哪</span></button>'
+      + '</div>'
+      + '<p class="skip-hint"><kbd>↓</kbd> / <kbd>J</kbd> 跳过这张，不裁决 · 它留在队列里</p>'
+    + '</article>'
+  + '</div>';
+}
+
+function emptyHTML(){
+  var t = tally();
+  var held = heldCards().length;
+  var unsent = unsentCards().length;
+  var callout = held
+    ? '<div class="callout">还有 ' + held + ' 张搁着。要现在捡回来吗？<button type="button" data-open-held>去「搁置」看看</button></div>'
+    : '';
+  return '<div class="wrap"><div class="empty">'
+    + '<div class="empty-mark">✓</div>'
+    + '<h2>待审清空了</h2>'
+    + '<p class="sub">' + CARDS.length + ' 张卡都有结论。' + (unsent ? '其中 ' + unsent + ' 条裁决还没送达。' : '') + '</p>'
+    + '<div class="tally">'
+      + '<span><i style="background:var(--ok)"></i>通过 ' + t.approved + '</span>'
+      + '<span><i style="background:var(--danger)"></i>退回 ' + t.changes + '</span>'
+      + '<span><i style="background:var(--text3)"></i>搁着 ' + t.hold + '</span>'
+      + '<span><i style="background:var(--warn)"></i>看不懂 ' + t.clarify + '</span>'
+    + '</div>'
+    + callout
+    + '<div class="submit">'
+      + '<div class="lbl">投下一张卡</div>'
+      + '<div class="cmd"><code id="cmdText">' + esc(CMD) + '</code><button type="button" id="copyCmd">复制</button></div>'
+      + '<p>或把 JSON 文件放进 <code class="inline">~/.humangate/inbox/</code>。字段见 PROTOCOL.md。</p>'
+      + '<p class="alt">整个待办账本：<code class="inline">humangate import --agentbus ~/AgentBus</code></p>'
+    + '</div>'
+    + '<div class="empty-actions">'
+      + '<button class="btn" type="button" data-open-decided>查看已裁决</button>'
+      + '<button class="btn" type="button" data-reset-demo>恢复演示</button>'
+    + '</div>'
+  + '</div></div>';
+}
+
+function tally(){
+  var t = {approved:0,changes:0,hold:0,clarify:0};
+  CARDS.forEach(function(c){
+    var r = state.decisions[c.id];
+    if (r && t[r.action] !== undefined) t[r.action]++;
+  });
+  return t;
+}
+
+function render(){
+  var list = pendingCards();
+  if (state.currentId && !isPending(state.currentId)) state.currentId = null;
+  if (!state.currentId && list.length) state.currentId = list[0].id;
+  if (!list.length) {
+    state.currentId = null;
+    stage.innerHTML = emptyHTML();
+  } else {
+    var c = cardById(state.currentId);
+    stage.innerHTML = cardHTML(c, list);
+    stage.scrollTop = 0;
+  }
+  updateChrome();
+}
+
+/* ---------------- chrome / drawer list ---------------- */
+
+function updateChrome(){
+  var p = pendingCards(), held = heldCards(), dec = decidedCards();
+  var p0 = 0, p1 = 0, p2 = 0;
+  p.forEach(function(c){
+    if (c.p === 'P0') p0++;
+    else if (c.p === 'P2') p2++;
+    else p1++;
+  });
+  sCount.textContent = p.length;
+  var pills = '';
+  if (p0) pills += '<span class="mini p0">P0 ' + p0 + '</span>';
+  if (p1) pills += '<span class="mini p1">P1 ' + p1 + '</span>';
+  if (p2) pills += '<span class="mini p2">P2 ' + p2 + '</span>';
+  sPills.innerHTML = pills;
+  sTime.textContent = estimate(p);
+  qCount.textContent = p.length;
+
+  tabPendingCount.textContent = p.length;
+  tabHeldCount.textContent = held.length;
+  tabDecidedCount.textContent = dec.length;
+
+  var done = Object.keys(state.decisions).length;
+  dBar.style.width = (CARDS.length ? (done / CARDS.length * 100) : 0) + '%';
+  dProgText.textContent = '已处理 ' + done + ' / ' + CARDS.length;
+
+  [tabPending, tabHeld, tabDecided].forEach(function(t){
+    var on = t.getAttribute('data-tab') === state.tab;
+    t.classList.toggle('on', on);
+    t.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+
+  var unsent = unsentCards();
+  var failed = unsent.filter(function(c){ return state.decisions[c.id].delivery === 'failed'; }).length;
+  var retrying = unsent.length - failed;
+  if (unsent.length) {
+    unsentChip.hidden = false;
+    unsentText.textContent = failed ? (failed + ' 条没送达') : (retrying + ' 条重试中');
+  } else {
+    unsentChip.hidden = true;
+  }
+
+  if (state.queueOpen) renderQueueList(false);
+}
+
+function visibleItems(){
+  if (state.tab === 'pending') return pendingCards();
+  if (state.tab === 'held') return heldCards();
+  return decidedCards();
+}
+
+function rowMeta(c, tail){
+  var parts = [c.tag || 'task', costText(c)];
+  if (tail) parts.push(tail);
+  return parts.filter(Boolean).join(' · ');
+}
+
+function pendingRow(c, i){
+  var cur = c.id === state.currentId;
+  return '<button type="button" class="q-item q-pending' + (i === state.sel ? ' sel' : '') + '" data-jump="' + esc(c.id) + '">'
+    + '<span class="pill ' + (c.p || 'P1').toLowerCase() + ' q-pri">' + esc(c.p || 'P1') + '</span>'
+    + '<span class="q-main"><span class="q-title">' + esc(c.title) + '</span>'
+    + '<span class="q-meta">' + esc(rowMeta(c, c.age)) + '</span></span>'
+    + (cur ? '<span class="q-now">正在看</span>' : '')
+    + '</button>';
+}
+
+function heldRow(c, i){
+  var r = state.decisions[c.id];
+  var st = deliveryInfo(r);
+  var status = r.delivery !== 'saved' ? '<span class="q-status ' + st.cls + '">' + esc(st.text) + '</span>' : '';
+  var retry = r.delivery === 'failed'
+    ? '<button type="button" class="q-act warn" data-retry="' + esc(c.id) + '">重试</button>'
+    : '';
+  return '<div class="q-item q-held' + (i === state.sel ? ' sel' : '') + '">'
+    + '<span class="pill ' + (c.p || 'P1').toLowerCase() + ' q-pri">' + esc(c.p || 'P1') + '</span>'
+    + '<span class="q-main"><span class="q-title">' + esc(c.title) + '</span>'
+    + '<span class="q-meta">' + esc(rowMeta(c, rel(r.at) + '搁置')) + '</span></span>'
+    + status + retry
+    + '<button type="button" class="q-act" data-restore="' + esc(c.id) + '">捡回来</button>'
+    + '</div>';
+}
+
+function decidedRow(c, i){
+  var r = state.decisions[c.id];
+  var a = ACTION[r.action] || {label:r.action,badge:'neutral'};
+  var st = deliveryInfo(r);
+  var open = state.expanded === c.id;
+  var note = r.note ? esc(r.note) : '<span class="muted">没有附言</span>';
+  var prefix = r.action === 'clarify' ? '你写的：' : '';
+  var detail = open
+    ? '<div class="q-detail">'
+      + '<div class="q-note">' + prefix + note + '</div>'
+      + '<div class="q-detail-meta">' + esc(clock(r.at)) + ' · ' + esc(st.long) + '</div>'
+      + '<div class="q-actions">'
+        + '<button type="button" data-undo="' + esc(c.id) + '">撤回，放回待审</button>'
+        + (r.delivery !== 'saved' ? '<button type="button" class="primary" data-retry="' + esc(c.id) + '">重试送达</button>' : '')
+      + '</div>'
+    + '</div>'
+    : '';
+  return '<div class="q-item q-dec' + (i === state.sel ? ' sel' : '') + (open ? ' open' : '') + '">'
+    + '<div class="q-row" data-toggle="' + esc(c.id) + '">'
+      + '<span class="q-badge ' + a.badge + '">' + esc(a.label) + '</span>'
+      + '<span class="q-main"><span class="q-title">' + esc(c.title) + '</span>'
+      + '<span class="q-meta">' + esc(rowMeta(c, rel(r.at) + '裁决')) + '</span></span>'
+      + '<span class="q-status ' + st.cls + '">' + esc(st.text) + '</span>'
+    + '</div>'
+    + detail
+    + '</div>';
+}
+
+function emptyQueueText(){
+  if (state.tab === 'pending') return '<div class="q-empty">待审清空了。<br>按 <kbd>Q</kbd> 关掉抽屉，看怎么投下一张。</div>';
+  if (state.tab === 'held') return '<div class="q-empty">没有搁置的卡。<br>卡片上按 <kbd>H</kbd> 可以先搁着。</div>';
+  return '<div class="q-empty">还没有裁决记录。</div>';
+}
+
+function renderQueueList(scrollSel){
+  var items = visibleItems();
+  if (state.sel >= items.length) state.sel = Math.max(0, items.length - 1);
+  var html = '';
+  if (state.tab === 'decided') {
+    var unsent = unsentCards();
+    if (unsent.length) {
+      html += '<div class="unsent-bar"><span>' + unsent.length + ' 条裁决还没送达</span>'
+        + '<button type="button" data-retry-all>全部重试</button></div>';
+    }
+  }
+  if (!items.length) {
+    html += emptyQueueText();
+  } else {
+    items.forEach(function(c, i){
+      if (state.tab === 'pending') html += pendingRow(c, i);
+      else if (state.tab === 'held') html += heldRow(c, i);
+      else html += decidedRow(c, i);
+    });
+  }
+  queueList.innerHTML = html;
+  if (scrollSel) {
+    var sel = queueList.querySelector('.q-item.sel');
+    if (sel && sel.scrollIntoView) sel.scrollIntoView({block:'nearest'});
+  }
+}
+
+/* ---------------- decision + delivery ---------------- */
+
+function decide(action, note){
+  if (state.busy) return;
+  var c = currentCard();
+  if (!c) return;
+  state.busy = true;
+
+  var list = pendingCards();
+  var idx = -1;
+  for (var i=0;i<list.length;i++) if (list[i].id === c.id) { idx = i; break; }
+
+  var rec = {action:action, note:note || '', at:Date.now(), delivery:'sending', attempts:0};
+  state.decisions[c.id] = rec;
+  save();
+  showReceipt('saving', rec, c);
+
+  var rest = pendingCards();
+  if (!rest.length) {
+    state.currentId = null;
+  } else {
+    var ni = idx < 0 ? 0 : (idx % rest.length);
+    state.currentId = rest[ni].id;
+  }
+
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var card = document.getElementById('card');
+  if (card && !reduce) {
+    card.style.transition = 'opacity .15s ease, transform .15s ease';
+    card.style.opacity = '0';
+    card.style.transform = 'translateY(-4px)';
+  }
+
+  setTimeout(function(){ state.busy = false; render(); }, 170);
+  setTimeout(function(){ deliver(c.id); }, 160);
+}
+
+function deliver(id){
+  var rec = state.decisions[id];
+  var c = cardById(id);
+  if (!rec || !c) return;
+  rec.delivery = 'sending';
+  rec.attempts = 0;
+  save();
+  updateChrome();
+
+  function attempt(){
+    rec.attempts++;
+    if (state.failMode) {
+      if (rec.attempts < 3) {
+        rec.delivery = 'retrying';
+        save();
+        updateChrome();
+        if (state.receiptId === id) showReceipt('retrying', rec, c);
+        setTimeout(attempt, 1100);
+      } else {
+        rec.delivery = 'failed';
+        save();
+        updateChrome();
+        if (state.receiptId === id) showReceipt('failed', rec, c);
+      }
+    } else {
+      rec.delivery = 'saved';
+      save();
+      updateChrome();
+      if (state.receiptId === id) showReceipt('ok', rec, c);
+    }
+  }
+  setTimeout(attempt, 480);
+}
+
+function retryOne(id){
+  var rec = state.decisions[id];
+  var c = cardById(id);
+  if (!rec || !c) return;
+  if (rec.delivery === 'saved' || rec.delivery === 'sending') return;
+  rec.delivery = 'retrying';
+  rec.attempts = 0;
+  save();
+  updateChrome();
+  showReceipt('retrying', rec, c);
+  setTimeout(function(){
+    if (!state.decisions[id]) return;
+    rec.attempts = 1;
+    if (state.failMode) {
+      rec.delivery = 'failed';
+      save();
+      updateChrome();
+      showReceipt('failed', rec, c);
+    } else {
+      rec.delivery = 'saved';
+      rec.recovered = true;
+      save();
+      updateChrome();
+      showReceipt('ok', rec, c);
+    }
+  }, 700);
+}
+
+function retryAll(){
+  var list = unsentCards();
+  if (!list.length) return;
+  list.forEach(function(c){
+    var r = state.decisions[c.id];
+    r.delivery = 'retrying';
+    r.attempts = 0;
+  });
+  save();
+  updateChrome();
+  showFlash('load', '正在重试', '重新送达 ' + list.length + ' 条裁决');
+  setTimeout(function(){
+    if (state.failMode) {
+      list.forEach(function(c){
+        var r = state.decisions[c.id];
+        if (r) { r.delivery = 'failed'; r.attempts = 3; }
+      });
+      save();
+      updateChrome();
+      showFlash('warn', '还是没送达', '关掉「模拟投递失败」再试');
+    } else {
+      list.forEach(function(c){
+        var r = state.decisions[c.id];
+        if (r) { r.delivery = 'saved'; r.recovered = true; }
+      });
+      save();
+      updateChrome();
+      showFlash('ok', '已全部送达', list.length + ' 条裁决都存盘了');
+    }
+  }, 900);
+}
+
+function advance(dir){
+  var list = pendingCards();
+  if (!list.length) { state.currentId = null; render(); return; }
+  var idx = -1;
+  for (var i=0;i<list.length;i++) if (list[i].id === state.currentId) { idx = i; break; }
+  var next = idx < 0 ? (dir > 0 ? 0 : list.length - 1) : (idx + dir + list.length) % list.length;
+  state.currentId = list[next].id;
+  render();
+}
+
+/* ---------------- receipt ---------------- */
+
+function showReceipt(kind, rec, c){
+  if (!c) return;
+  state.receiptId = c.id;
+  var a = ACTION[rec.action] || {label:rec.action, dest:''};
+  var cls, ico, title, sub, acts = '';
+  if (kind === 'saving') {
+    cls = 'load'; ico = '<span class="spin"></span>';
+    title = '正在存盘…';
+    sub = a.label + ' · 已写进本地';
+  } else if (kind === 'ok') {
+    cls = 'ok'; ico = '✓';
+    title = rec.recovered ? '已送达 · 重试成功' : '已存盘';
+    sub = a.label + ' · ' + a.dest + ' · ' + clock(rec.at);
+  } else if (kind === 'retrying') {
+    cls = 'warn'; ico = '<span class="spin"></span>';
+    title = rec.attempts ? '没送达，正在重试' : '正在重试…';
+    sub = a.label + (rec.attempts ? ' · 第 ' + rec.attempts + ' / 3 次' : '') + ' · 已先存在本地';
+  } else {
+    cls = 'bad'; ico = '!';
+    title = '没送达 · 已存在本地';
+    sub = a.label + ' · 网络恢复后可以重试';
+    acts = '<button type="button" class="rc-btn" data-receipt-retry="' + esc(c.id) + '">重试</button>';
+  }
+  receiptEl.className = 'receipt show ' + cls;
+  receiptEl.innerHTML = '<span class="rc-ico">' + ico + '</span>'
+    + '<div class="rc-body"><b>' + esc(title) + '</b><span>' + esc(sub) + '</span>'
+    + (acts ? '<div class="rc-acts">' + acts + '</div>' : '')
+    + '</div><button type="button" class="rc-x" data-receipt-close aria-label="关闭">×</button>';
+  if (receiptTimer) { clearTimeout(receiptTimer); receiptTimer = null; }
+  if (kind === 'ok') receiptTimer = setTimeout(hideReceipt, 3200);
+}
+
+function showFlash(kind, title, sub){
+  if (receiptTimer) { clearTimeout(receiptTimer); receiptTimer = null; }
+  state.receiptId = null;
+  var cls = kind === 'ok' ? 'ok' : kind === 'warn' ? 'warn' : 'load';
+  var ico = kind === 'ok' ? '✓' : kind === 'warn' ? '!' : '<span class="spin"></span>';
+  receiptEl.className = 'receipt show ' + cls;
+  receiptEl.innerHTML = '<span class="rc-ico">' + ico + '</span>'
+    + '<div class="rc-body"><b>' + esc(title) + '</b><span>' + esc(sub || '') + '</span></div>'
+    + '<button type="button" class="rc-x" data-receipt-close aria-label="关闭">×</button>';
+  receiptTimer = setTimeout(hideReceipt, kind === 'ok' ? 2600 : 3600);
+}
+
+function hideReceipt(){
+  if (receiptTimer) { clearTimeout(receiptTimer); receiptTimer = null; }
+  state.receiptId = null;
+  receiptEl.className = 'receipt';
+  receiptEl.innerHTML = '';
+}
+
+/* ---------------- drawer actions ---------------- */
+
+function openDrawer(tab, focusId){
+  state.queueOpen = true;
+  if (tab) state.tab = tab;
+  state.expanded = focusId || null;
+  state.sel = 0;
+  var items = visibleItems();
+  if (focusId) {
+    for (var i=0;i<items.length;i++) if (items[i].id === focusId) { state.sel = i; break; }
+  } else if (state.tab === 'pending' && state.currentId) {
+    for (var j=0;j<items.length;j++) if (items[j].id === state.currentId) { state.sel = j; break; }
+  }
+  drawer.classList.add('open');
+  drawer.inert = false;
+  drawer.setAttribute('aria-hidden', 'false');
+  scrim.classList.add('show');
+  queueBtn.setAttribute('aria-expanded', 'true');
+  document.body.classList.add('drawer-open');
+  updateChrome();
+  var sel = queueList.querySelector('.q-item.sel');
+  if (sel && sel.scrollIntoView) sel.scrollIntoView({block:'nearest'});
+  setTimeout(function(){ try { drawer.focus(); } catch(e){} }, 60);
+}
+
+function closeDrawer(returnFocus){
+  state.queueOpen = false;
+  drawer.classList.remove('open');
+  drawer.inert = true;
+  drawer.setAttribute('aria-hidden', 'true');
+  scrim.classList.remove('show');
+  queueBtn.setAttribute('aria-expanded', 'false');
+  document.body.classList.remove('drawer-open');
+  if (returnFocus !== false) queueBtn.focus();
+}
+
+function jumpTo(id){
+  state.currentId = id;
+  closeDrawer(false);
+  render();
+  stage.focus();
+}
+
+function restoreCard(id){
+  if (!state.decisions[id]) return;
+  delete state.decisions[id];
+  save();
+  state.currentId = id;
+  closeDrawer(false);
+  render();
+  stage.focus();
+  showFlash('ok', '已捡回来', '这张卡回到了待审');
+}
+
+function undoCard(id){
+  if (!state.decisions[id]) return;
+  delete state.decisions[id];
+  save();
+  state.currentId = id;
+  closeDrawer(false);
+  render();
+  stage.focus();
+  showFlash('ok', '已放回待审', '裁决已撤回，卡片重新进队');
+}
+
+function toggleExpand(id){
+  state.expanded = state.expanded === id ? null : id;
+  var items = visibleItems();
+  for (var i=0;i<items.length;i++) if (items[i].id === id) { state.sel = i; break; }
+  renderQueueList(false);
+}
+
+function moveSel(d){
+  var items = visibleItems();
+  if (!items.length) return;
+  state.sel = (state.sel + d + items.length) % items.length;
+  renderQueueList(true);
+}
+
+function activateSel(){
+  var items = visibleItems();
+  if (!items.length) return;
+  var c = items[Math.min(state.sel, items.length - 1)];
+  if (!c) return;
+  if (state.tab === 'pending') jumpTo(c.id);
+  else if (state.tab === 'held') restoreCard(c.id);
+  else toggleExpand(c.id);
+}
+
+/* ---------------- modals ---------------- */
+
+function openHelp(){
+  state.modal = 'help';
+  document.body.classList.add('modal-open');
+  overlay.hidden = false;
+  overlay.innerHTML = '<div class="box" role="dialog" aria-modal="true" aria-labelledby="htitle">'
+    + '<h3 id="htitle">键盘</h3>'
+    + '<p>手不离位。一次一张，四个键解决。</p>'
+    + '<table class="help-table">'
+      + '<tr><td><kbd>Enter</kbd></td><td>通过，让它上线</td></tr>'
+      + '<tr><td><kbd>X</kbd></td><td>退回，还得改</td></tr>'
+      + '<tr><td><kbd>H</kbd></td><td>搁着，今天不碰</td></tr>'
+      + '<tr><td><kbd>C</kbd></td><td>看不懂 —— 写一句卡在哪</td></tr>'
+      + '<tr><td><kbd>↓</kbd> / <kbd>J</kbd></td><td>下一张（不裁决也能跳）</td></tr>'
+      + '<tr><td><kbd>↑</kbd> / <kbd>K</kbd></td><td>上一张</td></tr>'
+      + '<tr><td><kbd>Q</kbd></td><td>打开 / 关闭队列</td></tr>'
+      + '<tr><td><kbd>?</kbd></td><td>这个面板</td></tr>'
+      + '<tr><td><kbd>Esc</kbd></td><td>关掉弹窗或队列</td></tr>'
+    + '</table>'
+    + '<p class="help-note">弹窗里：<kbd>Enter</kbd> 交回 · <kbd>Shift+Enter</kbd> 换行。鼠标也能用卡片底部的四个按钮。</p>'
+    + '<div class="acts"><button class="btn primary" id="hok" type="button">知道了</button></div>'
+    + '</div>';
+  var ok = document.getElementById('hok');
+  ok.onclick = closeModal;
+  ok.focus();
+}
+
+function openClarify(){
+  var c = currentCard();
+  if (!c) return;
+  state.modal = 'clarify';
+  document.body.classList.add('modal-open');
+  overlay.hidden = false;
+  overlay.innerHTML = '<div class="box" role="dialog" aria-modal="true" aria-labelledby="ctitle">'
+    + '<h3 id="ctitle">卡在哪？</h3>'
+    + '<p class="modal-card">' + esc(c.title) + '</p>'
+    + '<p>写一句就行。这句话会原样变成 agent 的下一轮任务，比「跳过」有用得多。</p>'
+    + '<textarea id="ct" placeholder="比如：不确定 new_checkout 有没有外部系统在读"></textarea>'
+    + '<div class="hintline"><kbd>Enter</kbd> 交回 · <kbd>Shift+Enter</kbd> 换行 · <kbd>Esc</kbd> 取消</div>'
+    + '<div class="acts"><button class="btn" id="cx" type="button">取消</button>'
+    + '<button class="btn primary" id="cok" type="button">交回去让它补</button></div>'
+    + '</div>';
+  var ta = document.getElementById('ct');
+  ta.focus();
+  document.getElementById('cx').onclick = closeModal;
+  document.getElementById('cok').onclick = submitClarify;
+}
+
+function submitClarify(){
+  var ta = document.getElementById('ct');
+  if (!ta) return;
+  var v = ta.value.trim();
+  if (!v) {
+    ta.focus();
+    ta.classList.add('bad');
+    setTimeout(function(){ ta.classList.remove('bad'); }, 700);
+    return;
+  }
+  closeModal();
+  decide('clarify', v);
+}
+
+function closeModal(){
+  state.modal = null;
+  document.body.classList.remove('modal-open');
+  overlay.hidden = true;
+  overlay.innerHTML = '';
+  if (state.queueOpen) { try { drawer.focus(); } catch(e){} }
+  else { try { stage.focus(); } catch(e){} }
+}
+
+/* ---------------- demo controls ---------------- */
+
+function resetDemo(){
+  state.decisions = seedDecisions();
+  state.currentId = null;
+  state.expanded = null;
+  state.sel = 0;
+  save();
+  render();
+  showFlash('ok', '已恢复演示', '回到初始的 8 张待审');
+}
+
+function demoDone(){
+  var now = Date.now();
+  CARDS.forEach(function(c){
+    if (!state.decisions[c.id]) {
+      state.decisions[c.id] = {action:'approved', note:'', at:now, delivery:'saved', attempts:0};
+    }
+  });
+  state.currentId = null;
+  state.expanded = null;
+  state.sel = 0;
+  save();
+  render();
+  showFlash('ok', '已一键审完', '这是原型演示，不是真实裁决');
+}
+
+/* ---------------- copy ---------------- */
+
+function copyCmd(){
+  var text = CMD;
+  function ok(){
+    var b = document.getElementById('copyCmd');
+    if (!b) return;
+    b.textContent = '已复制';
+    setTimeout(function(){ if (b) b.textContent = '复制'; }, 1600);
+  }
+  function fallback(){
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-1000px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, ta.value.length);
+    var done = false;
+    try { done = document.execCommand('copy'); } catch(e){}
+    document.body.removeChild(ta);
+    if (done) { ok(); return; }
+    var code = document.getElementById('cmdText');
+    if (code) {
+      var r = document.createRange();
+      r.selectNodeContents(code);
+      var s = window.getSelection();
+      s.removeAllRanges();
+      s.addRange(r);
+    }
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(ok).catch(fallback);
+  } else {
+    fallback();
+  }
+}
+
+/* ---------------- events ---------------- */
+
+summaryBtn.onclick = function(){ openDrawer('pending'); };
+queueBtn.onclick = function(){ state.queueOpen ? closeDrawer() : openDrawer('pending'); };
+helpBtn.onclick = openHelp;
+drawerClose.onclick = function(){ closeDrawer(); };
+scrim.onclick = function(){ closeDrawer(); };
+
+[tabPending, tabHeld, tabDecided].forEach(function(t){
+  t.onclick = function(){
+    state.tab = t.getAttribute('data-tab');
+    state.sel = 0;
+    state.expanded = null;
+    updateChrome();
+  };
+});
+
+queueList.addEventListener('click', function(e){
+  var jump = e.target.closest('[data-jump]');
+  if (jump) { jumpTo(jump.getAttribute('data-jump')); return; }
+  var restore = e.target.closest('[data-restore]');
+  if (restore) { restoreCard(restore.getAttribute('data-restore')); return; }
+  var undo = e.target.closest('[data-undo]');
+  if (undo) { undoCard(undo.getAttribute('data-undo')); return; }
+  var retry = e.target.closest('[data-retry]');
+  if (retry) { retryOne(retry.getAttribute('data-retry')); return; }
+  if (e.target.closest('[data-retry-all]')) { retryAll(); return; }
+  var toggle = e.target.closest('[data-toggle]');
+  if (toggle) { toggleExpand(toggle.getAttribute('data-toggle')); return; }
+});
+
+stage.addEventListener('click', function(e){
+  var act = e.target.closest('[data-action]');
+  if (act) {
+    var a = act.getAttribute('data-action');
+    if (a === 'clarify') openClarify();
+    else decide(a);
+    return;
+  }
+  if (e.target.closest('#copyCmd')) { copyCmd(); return; }
+  if (e.target.closest('[data-open-held]')) { openDrawer('held'); return; }
+  if (e.target.closest('[data-open-decided]')) { openDrawer('decided'); return; }
+  if (e.target.closest('[data-reset-demo]')) { resetDemo(); return; }
+});
+
+receiptEl.addEventListener('click', function(e){
+  if (e.target.closest('[data-receipt-close]')) { hideReceipt(); return; }
+  var retry = e.target.closest('[data-receipt-retry]');
+  if (retry) { retryOne(retry.getAttribute('data-receipt-retry')); }
+});
+
+unsentChip.onclick = function(){
+  var list = unsentCards();
+  if (!list.length) { openDrawer('decided'); return; }
+  var c = list[0];
+  var r = state.decisions[c.id];
+  openDrawer(r.action === 'hold' ? 'held' : 'decided', c.id);
+};
+
+failToggle.onchange = function(){
+  state.failMode = failToggle.checked;
+  if (!state.receiptId) {
+    showFlash(
+      state.failMode ? 'warn' : 'ok',
+      state.failMode ? '已开启「投递失败」模拟' : '已关闭「投递失败」模拟',
+      state.failMode ? '下一次裁决会演示「没送达，正在重试」' : '未送达的裁决点重试即可送达'
+    );
+  }
+};
+
+demoDoneBtn.onclick = demoDone;
+demoResetBtn.onclick = resetDemo;
+
+overlay.addEventListener('click', function(e){ if (e.target === overlay) closeModal(); });
+
+document.addEventListener('keydown', function(e){
+  if (e.isComposing || e.keyCode === 229) return;
+  var k = e.key;
+
+  if (state.modal === 'clarify') {
+    if (k === 'Escape') { e.preventDefault(); closeModal(); return; }
+    if (k === 'Enter' && !e.shiftKey) { e.preventDefault(); submitClarify(); }
+    return;
+  }
+  if (state.modal === 'help') {
+    if (k === 'Escape' || k === 'Enter') { e.preventDefault(); closeModal(); }
+    return;
+  }
+
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+  var t = e.target || {};
+  var tag = (t.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || t.isContentEditable) return;
+
+  if (k === 'Escape') {
+    if (state.queueOpen) { e.preventDefault(); closeDrawer(); }
+    return;
+  }
+
+  if (state.queueOpen) {
+    if (k === 'q' || k === 'Q') { e.preventDefault(); closeDrawer(); return; }
+    if (k === 'ArrowDown' || k === 'j' || k === 'J') { e.preventDefault(); moveSel(1); return; }
+    if (k === 'ArrowUp' || k === 'k' || k === 'K') { e.preventDefault(); moveSel(-1); return; }
+    if (k === 'Enter') {
+      if (tag === 'button' || tag === 'a') return;
+      e.preventDefault();
+      activateSel();
+      return;
+    }
+    if (k === '?') { e.preventDefault(); openHelp(); return; }
+    return;
+  }
+
+  if (state.busy) return;
+
+  if (k === 'Enter') {
+    if (tag === 'button' || tag === 'a') return;
+    e.preventDefault();
+    decide('approved');
+  } else if (k === 'x' || k === 'X') {
+    e.preventDefault();
+    decide('changes');
+  } else if (k === 'h' || k === 'H') {
+    e.preventDefault();
+    decide('hold');
+  } else if (k === 'c' || k === 'C') {
+    e.preventDefault();
+    openClarify();
+  } else if (k === 'ArrowDown' || k === 'j' || k === 'J') {
+    e.preventDefault();
+    advance(1);
+  } else if (k === 'ArrowUp' || k === 'k' || k === 'K') {
+    e.preventDefault();
+    advance(-1);
+  } else if (k === 'q' || k === 'Q') {
+    e.preventDefault();
+    openDrawer('pending');
+  } else if (k === '?') {
+    e.preventDefault();
+    openHelp();
+  }
+});
+
+/* ---------------- boot ---------------- */
+
+render();
+
+})();
+</script>
+</body>
+</html>
