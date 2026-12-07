@@ -215,6 +215,8 @@ var STORE='humangate.v1';
 var DEMO_STORE='humangate.demo.v1';
 // 没送达服务端的裁决先落在这里，刷新/重启后继续补发。
 var PENDING='humangate.pending.v1';
+// 4xx（除 409）是终态，重试不会好：出队但留底，绝不静默丢。
+var FAILED='humangate.failed.v1';
 var isDemo = false;
 var decisions = {};
 
@@ -252,13 +254,34 @@ function dequeue(key){
   writePending(readPending().filter(function(x){ return x.key!==key; }));
   updateNotice();
 }
+function readFailed(){
+  var v = readJSON(FAILED, []);
+  return Array.isArray(v) ? v : [];
+}
+function writeFailed(list){
+  try{ localStorage.setItem(FAILED, JSON.stringify(list)); return true; }catch(e){ return false; }
+}
+// 只有留底成功才允许出队，避免死信写失败时静默丢裁决。
+function markFailed(item, status){
+  var list = readFailed().filter(function(x){ return x.key !== item.key; });
+  list.push({key:item.key, id:item.id, action:item.action, note:item.note||'',
+             status:status, failed_at:new Date().toISOString()});
+  return writeFailed(list);
+}
 function updateNotice(){
   var el = document.getElementById('notice');
   if(!el) return;
-  var n = readPending().length;
-  if(n){
+  var pending = readPending().length;
+  var failed = readFailed().length;
+  if(pending && failed){
     el.hidden = false;
-    el.textContent = '有 ' + n + ' 条裁决没送达，正在重试…服务恢复后会自动补发。';
+    el.textContent = '有 ' + pending + ' 条裁决没送达，正在重试…另有 ' + failed + ' 条没送达、已跳过（4xx，重试无效）。';
+  } else if(pending){
+    el.hidden = false;
+    el.textContent = '有 ' + pending + ' 条裁决没送达，正在重试…服务恢复后会自动补发。';
+  } else if(failed){
+    el.hidden = false;
+    el.textContent = '有 ' + failed + ' 条裁决没送达、已跳过（4xx，重试无效），记录在 humangate.failed.v1。';
   } else {
     el.hidden = true;
     el.textContent = '';
@@ -280,8 +303,13 @@ function flushPending(){
       body: JSON.stringify({id:item.id, action:item.action, note:item.note||''})
     }).then(function(r){
       // 200 才算送到；409 表示卡已被别处裁决，同样可以出队。
-      // 其它状态（如 500）留在队里，等下一轮重试，不在这里空转。
-      if(r.ok || r.status === 409){ dequeue(item.key); done = true; }
+      if(r.ok || r.status === 409){
+        dequeue(item.key); done = true;
+      } else if(r.status >= 400 && r.status < 500){
+        // 其它 4xx 是终态：先记进 dead-letter，留底成功才出队，提示条会显示已跳过。
+        if(markFailed(item, r.status)){ dequeue(item.key); done = true; }
+      }
+      // 5xx / 网络错误留在队里，等下一轮重试，不在这里空转。
     }).catch(function(){}).then(function(){
       flushing = false;
       updateNotice();

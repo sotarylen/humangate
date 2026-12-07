@@ -38,7 +38,8 @@ function boot(store, fetchImpl) {
     console, JSON, Math, Date, Object, Array, String, Number, Boolean, Error, Promise,
     parseInt, parseFloat, isNaN, encodeURIComponent, decodeURIComponent,
     fetch: fetchImpl,
-    setTimeout() { return 0; },
+    // 让 flushPending 的链式补发能真正跑起来
+    setTimeout(fn) { if (typeof fn === 'function') setImmediate(fn); return 0; },
     setInterval() { return 0; },
     clearTimeout() {}, clearInterval() {}
   };
@@ -49,6 +50,9 @@ function boot(store, fetchImpl) {
 }
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
+async function settle() {
+  for (let i = 0; i < 20; i++) await tick();
+}
 const fail = () => Promise.reject(new Error('server down'));
 const emptyCards = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
 
@@ -114,6 +118,40 @@ test('服务恢复后自动补发成功，队列清空、提示消失；409 也�
   ctx.flushPending();
   await tick();
   assert.equal(ctx.readPending().length, 1, '500 应保留待重试');
+});
+
+test('队头 4xx 出队并记 dead-letter，后续项继续补发', async () => {
+  const store = {};
+  const { ctx, els } = boot(store, emptyCards);
+  await tick();
+
+  ctx.isDemo = false;
+  ctx.decisions = ctx.readDecisions();
+  ctx.CARDS = [{ id: 'a' }, { id: 'b' }];
+  ctx.enqueue({ key: 'k1', id: 'a', action: 'approved', note: '' });
+  ctx.enqueue({ key: 'k2', id: 'b', action: 'changes', note: '改完再投' });
+
+  const calls = [];
+  ctx.fetch = (url, opts) => {
+    const body = JSON.parse(opts.body);
+    calls.push(body.id);
+    // 队头 400（终态），第二项正常送达
+    return body.id === 'a'
+      ? Promise.resolve({ ok: false, status: 400 })
+      : Promise.resolve({ ok: true, status: 200 });
+  };
+
+  ctx.flushPending();
+  await settle();
+
+  assert.deepEqual(calls, ['a', 'b'], '队头 400 后应继续补发后面的项');
+  assert.equal(ctx.readPending().length, 0, '400 应出队');
+  const failed = ctx.readFailed();
+  assert.equal(failed.length, 1, '400 应记进 dead-letter');
+  assert.equal(failed[0].id, 'a');
+  assert.equal(failed[0].status, 400);
+  assert.equal(els.notice.hidden, false);
+  assert.match(els.notice.textContent, /已跳过/, '提示条要说明已跳过，不能静默丢');
 });
 
 test('进度只算当前队列；demo 用独立存储，不污染真实进度', async () => {
