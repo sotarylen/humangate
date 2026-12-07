@@ -66,6 +66,13 @@ echo '{"title":"Rotate JWT expiry to 2h","why":"All users get logged out once.",
 
 Same `ref` twice? It updates instead of duplicating.
 
+Then wait for the verdict instead of polling the folder yourself:
+
+```bash
+humangate wait --ref jwt-ttl          # blocks until a human decides
+# approved · Rotate JWT expiry to 2h
+```
+
 A whole backlog:
 
 ```bash
@@ -95,6 +102,7 @@ Roadmap:
 
 - [x] **M0** — the interaction: one card, four states, full keyboard
 - [x] **M1** — `add` + `import --agentbus`, decisions written back
+- [x] **M1.5** — `wait` to collect the verdict; decisions survive a dead server (retry queue, 409, atomic writes)
 - [ ] **M2** — ledger view, search, recovery of parked cards
 - [ ] **M3** — adapters for more agent frameworks
 
@@ -116,8 +124,13 @@ HumanGate 把它收成一条队列：一次一张卡，四个键解决。
 ```bash
 npm start                                   # 起服务并打开浏览器
 echo '{"title":"..."}' | humangate add      # 投一张卡
+humangate wait --ref jwt-ttl                # 投完原地等裁决，不用自己轮询
 humangate import --agentbus ~/path/to/bus   # 导入一整个待办账本
 ```
+
+`wait` 默认等 1800 秒，裁决落盘后打印一行并退出 0；`--json` 给结构化结果，
+超时退出码 2，`--timeout 0` 一直等。页面送达失败会把裁决留在本地队列里，
+服务恢复后自动补发——**裁决不会因为服务挂了而丢**。
 
 ## License
 
