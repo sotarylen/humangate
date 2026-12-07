@@ -30,6 +30,8 @@ header{display:flex;align-items:center;gap:24px;padding:0 24px;height:56px;backg
 .prog span{font-size:11px;color:var(--text3);font-family:var(--mono);white-space:nowrap}
 .icon{margin-left:auto;width:28px;height:28px;border:1px solid var(--border);background:var(--surface);border-radius:6px;color:var(--text2);font-size:12px;cursor:pointer;font-family:var(--mono);display:flex;align-items:center;justify-content:center}
 .icon:hover{background:var(--surface2);color:var(--text)}
+.notice{background:var(--warn-soft);color:var(--warn);border-bottom:1px solid var(--border);padding:7px 24px;font-size:12px;line-height:1.5;flex-shrink:0}
+.notice[hidden]{display:none}
 
 main{flex:1;overflow-y:auto;display:flex;justify-content:center;align-items:flex-start;padding:32px 24px 56px}
 .wrap{width:100%;max-width:680px;margin:auto}
@@ -119,6 +121,7 @@ footer{padding:8px 12px;height:auto;gap:10px}
   <div class="prog"><div class="track"><i id="bar"></i></div><span id="ptext">0 / 12</span></div>
   <button class="icon" id="helpBtn" aria-label="快捷键">?</button>
 </header>
+<div id="notice" class="notice" role="status" hidden></div>
 <main id="stage"></main>
 <footer>
   <span><kbd>Enter</kbd>通过</span>
@@ -207,9 +210,24 @@ detail:'表 1800 万行，目标索引 (tenant_id, status, created_at)。\n直�
 ];
 
 var CARDS = BASE.slice();
+// 真实卡和 demo 卡分开存，demo 的裁决不会算进真实队列的进度。
 var STORE='humangate.v1';
+var DEMO_STORE='humangate.demo.v1';
+// 没送达服务端的裁决先落在这里，刷新/重启后继续补发。
+var PENDING='humangate.pending.v1';
+// 4xx（除 409）是终态，重试不会好：出队但留底，绝不静默丢。
+var FAILED='humangate.failed.v1';
+var isDemo = false;
 var decisions = {};
-try { decisions = JSON.parse(localStorage.getItem(STORE)||'{}') || {}; } catch(e){ decisions = {}; }
+
+function readJSON(key, fallback){
+  try { var v = JSON.parse(localStorage.getItem(key)||''); return v==null ? fallback : v; }
+  catch(e){ return fallback; }
+}
+function readDecisions(){
+  var v = readJSON(isDemo?DEMO_STORE:STORE, {});
+  return (v && typeof v==='object' && !Array.isArray(v)) ? v : {};
+}
 
 var curId = null;
 var modal = null;
@@ -224,7 +242,87 @@ function esc(s){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m];
   });
 }
-function save(){ try{ localStorage.setItem(STORE, JSON.stringify(decisions)); }catch(e){} }
+function save(){ try{ localStorage.setItem(isDemo?DEMO_STORE:STORE, JSON.stringify(decisions)); }catch(e){} }
+
+function readPending(){
+  var v = readJSON(PENDING, []);
+  return Array.isArray(v) ? v : [];
+}
+function writePending(list){ try{ localStorage.setItem(PENDING, JSON.stringify(list)); }catch(e){} }
+function enqueue(item){ var q=readPending(); q.push(item); writePending(q); updateNotice(); }
+function dequeue(key){
+  writePending(readPending().filter(function(x){ return x.key!==key; }));
+  updateNotice();
+}
+function readFailed(){
+  var v = readJSON(FAILED, []);
+  return Array.isArray(v) ? v : [];
+}
+function writeFailed(list){
+  try{ localStorage.setItem(FAILED, JSON.stringify(list)); return true; }catch(e){ return false; }
+}
+// 只有留底成功才允许出队，避免死信写失败时静默丢裁决。
+function markFailed(item, status){
+  var list = readFailed().filter(function(x){ return x.key !== item.key; });
+  list.push({key:item.key, id:item.id, action:item.action, note:item.note||'',
+             status:status, failed_at:new Date().toISOString()});
+  return writeFailed(list);
+}
+function updateNotice(){
+  var el = document.getElementById('notice');
+  if(!el) return;
+  var pending = readPending().length;
+  var failed = readFailed().length;
+  if(pending && failed){
+    el.hidden = false;
+    el.textContent = '有 ' + pending + ' 条裁决没送达，正在重试…另有 ' + failed + ' 条没送达、已跳过（4xx，重试无效）。';
+  } else if(pending){
+    el.hidden = false;
+    el.textContent = '有 ' + pending + ' 条裁决没送达，正在重试…服务恢复后会自动补发。';
+  } else if(failed){
+    el.hidden = false;
+    el.textContent = '有 ' + failed + ' 条裁决没送达、已跳过（4xx，重试无效），记录在 humangate.failed.v1。';
+  } else {
+    el.hidden = true;
+    el.textContent = '';
+  }
+}
+
+var flushing = false;
+function flushPending(){
+  if(flushing || location.protocol === 'file:' || !window.fetch) return;
+  var q = readPending();
+  if(!q.length){ updateNotice(); return; }
+  flushing = true;
+  var item = q[0];
+  var done = false;
+  try{
+    fetch('/api/decide', {
+      method:'POST',
+      headers:{'content-type':'application/json'},
+      body: JSON.stringify({id:item.id, action:item.action, note:item.note||''})
+    }).then(function(r){
+      // 200 才算送到；409 表示卡已被别处裁决，同样可以出队。
+      if(r.ok || r.status === 409){
+        dequeue(item.key); done = true;
+      } else if(r.status >= 400 && r.status < 500){
+        // 其它 4xx 是终态：先记进 dead-letter，留底成功才出队，提示条会显示已跳过。
+        if(markFailed(item, r.status)){ dequeue(item.key); done = true; }
+      }
+      // 5xx / 网络错误留在队里，等下一轮重试，不在这里空转。
+    }).catch(function(){}).then(function(){
+      flushing = false;
+      updateNotice();
+      if(done && readPending().length) setTimeout(flushPending, 0);
+    });
+  }catch(e){
+    flushing = false;
+    updateNotice();
+  }
+}
+// 服务恢复后自动补发，不需要人刷新。
+setInterval(function(){ if(readPending().length) flushPending(); }, 5000);
+
 function pick(){
   if(curId){
     for(var i=0;i<CARDS.length;i++){
@@ -234,7 +332,12 @@ function pick(){
   for(var j=0;j<CARDS.length;j++){ if(!decisions[CARDS[j].id]) return CARDS[j]; }
   return null;
 }
-function doneCount(){ return Object.keys(decisions).length; }
+// 只算当前队列里的卡：换队列、旧 demo 裁决都不会污染进度。
+function doneCount(){
+  var n = 0;
+  for(var i=0;i<CARDS.length;i++){ if(decisions[CARDS[i].id]) n++; }
+  return n;
+}
 
 function updateProg(){
   var d = doneCount();
@@ -273,7 +376,11 @@ function cardHTML(c){
 }
 
 function doneHTML(){
-  var vals = Object.keys(decisions).map(function(k){ return decisions[k]; });
+  var inQueue = {};
+  for(var i=0;i<CARDS.length;i++){ inQueue[CARDS[i].id] = true; }
+  var vals = Object.keys(decisions)
+    .filter(function(k){ return inQueue[k]; })
+    .map(function(k){ return decisions[k]; });
   function n(a){ return vals.filter(function(v){ return v.action===a; }).length; }
   return '<div class="wrap"><div class="done">'
     +'<h2>审完了</h2>'
@@ -325,7 +432,12 @@ function decide(action, note){
   busy = true;
   decisions[c.id] = {action:action, note:note||'', at:Date.now()};
   save();
-  pushDecision(c.id, action, note);
+  // demo 卡只存在本地，不往服务端送（服务端也不认识这些 id）。
+  if(!isDemo && location.protocol !== 'file:' && window.fetch){
+    enqueue({key: String(Date.now())+'-'+Math.random().toString(36).slice(2),
+             id:c.id, action:action, note:note||''});
+    flushPending();
+  }
   var card = document.getElementById('card');
   if(card){
     card.style.transition = 'opacity .15s ease, transform .15s ease';
@@ -333,17 +445,6 @@ function decide(action, note){
     card.style.transform = 'translateY(-4px)';
   }
   setTimeout(function(){ busy = false; advance(1); }, 160);
-}
-
-function pushDecision(id, action, note){
-  if(location.protocol === 'file:' || !window.fetch) return;
-  try{
-    fetch('/api/decide', {
-      method:'POST',
-      headers:{'content-type':'application/json'},
-      body: JSON.stringify({id:id, action:action, note:note||''})
-    }).catch(function(){});
-  }catch(e){}
 }
 
 function norm(c){
@@ -362,18 +463,31 @@ function norm(c){
 }
 
 function load(){
+  flushPending();
+  updateNotice();
   var forceDemo = /[?&]demo\b/.test(location.search);
   if(forceDemo || location.protocol === 'file:' || !window.fetch){
-    CARDS = BASE.map(norm); render(); return;
+    isDemo = true;
+    decisions = readDecisions();
+    CARDS = BASE.map(norm);
+    render();
+    return;
   }
   fetch('/api/cards', {cache:'no-store'})
     .then(function(r){ return r.ok ? r.json() : []; })
     .then(function(extra){
       var real = Array.isArray(extra) ? extra : [];
+      isDemo = !real.length;
+      decisions = readDecisions();
       CARDS = (real.length ? real : BASE).map(norm);
       render();
     })
-    .catch(function(){ CARDS = BASE.map(norm); render(); });
+    .catch(function(){
+      isDemo = true;
+      decisions = readDecisions();
+      CARDS = BASE.map(norm);
+      render();
+    });
 }
 
 function closeModal(){

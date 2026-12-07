@@ -6,7 +6,8 @@
     "humangate": "bin/humangate.js"
   },
   "scripts": {
-    "start": "node bin/humangate.js"
+    "start": "node bin/humangate.js",
+    "test": "node --test test/humangate.test.js test/frontend.test.js"
   },
   "files": [
     "bin",
