@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HumanGate · 人审 agent 的收件箱</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+--bg:#F7F8FA;--surface:#FFFFFF;--surface2:#F9FAFB;
+--border:#E4E7EC;--border2:#D0D5DD;
+--text:#101828;--text2:#475467;--text3:#98A2B3;
+--accent:#2563EB;--accent-soft:#EFF4FF;
+--danger:#B42318;--danger-soft:#FEF3F2;
+--warn:#B54708;--warn-soft:#FFFAEB;
+--ok:#067647;--ok-soft:#ECFDF3;
+--sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+}
+html,body{height:100%}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.6;display:flex;flex-direction:column;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+
+header{display:flex;align-items:center;gap:24px;padding:0 24px;height:56px;background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0}
+.brand{font-size:15px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:7px}
+.mark{width:16px;height:16px;border-radius:4px;background:var(--accent);position:relative;flex-shrink:0}
+.mark::after{content:"";position:absolute;left:4px;top:4px;width:8px;height:8px;border-radius:2px;background:#fff}
+.prog{display:flex;align-items:center;gap:10px;flex:1;max-width:280px}
+.track{flex:1;height:4px;background:var(--border);border-radius:2px;overflow:hidden}
+.track i{display:block;height:100%;width:0;background:var(--accent);transition:width .35s ease}
+.prog span{font-size:11px;color:var(--text3);font-family:var(--mono);white-space:nowrap}
+.icon{margin-left:auto;width:28px;height:28px;border:1px solid var(--border);background:var(--surface);border-radius:6px;color:var(--text2);font-size:12px;cursor:pointer;font-family:var(--mono);display:flex;align-items:center;justify-content:center}
+.icon:hover{background:var(--surface2);color:var(--text)}
+
+main{flex:1;overflow-y:auto;display:flex;justify-content:center;align-items:flex-start;padding:32px 24px 56px}
+.wrap{width:100%;max-width:680px;margin:auto}
+.hint{font-size:11px;color:var(--text3);margin-bottom:10px;display:flex;align-items:center;gap:6px}
+.hint b{font-weight:500;color:var(--text2)}
+
+.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:24px 28px 26px;position:relative;box-shadow:0 1px 2px rgba(16,24,40,.04);animation:in .18s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+.meta{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text3);margin-bottom:12px}
+.pill{padding:1px 7px;border-radius:4px;font-size:11px;font-weight:600;line-height:18px}
+.p0{background:var(--danger-soft);color:var(--danger)}
+.p1{background:var(--warn-soft);color:var(--warn)}
+.p2{background:var(--surface2);color:var(--text2);border:1px solid var(--border)}
+.sep{width:1px;height:11px;background:var(--border2)}
+.cost{margin-left:auto;font-family:var(--mono);font-size:11px}
+
+h1{font-size:21px;line-height:1.45;font-weight:600;letter-spacing:-.01em;color:var(--text);margin-bottom:16px}
+
+.why{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:14px 16px;margin-bottom:16px}
+.why .lbl{font-size:11px;color:var(--text3);margin-bottom:5px}
+.why p{font-size:13.5px;line-height:1.7;color:var(--text2)}
+
+.ask{border:1px solid var(--border);border-radius:8px;padding:14px 16px 15px;background:var(--surface)}
+.ask .lbl{font-size:11px;color:var(--text3);margin-bottom:9px}
+.ask ol{list-style:none;counter-reset:n}
+.ask li{counter-increment:n;position:relative;padding-left:24px;font-size:13.5px;line-height:1.65;color:var(--text);margin-bottom:7px}
+.ask li:last-child{margin-bottom:0}
+.ask li::before{content:counter(n);position:absolute;left:0;top:2px;width:16px;height:16px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-size:10px;font-weight:600;display:flex;align-items:center;justify-content:center;font-family:var(--mono)}
+.ask .empty{font-size:13px;color:var(--text2);line-height:1.6}
+
+details{margin-top:14px}
+summary{cursor:pointer;font-size:12px;color:var(--text3);list-style:none;user-select:none;display:flex;align-items:center;gap:5px}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"\203A";display:inline-block;font-size:14px;transition:transform .15s;transform:rotate(0)}
+details[open] summary::before{transform:rotate(90deg)}
+summary:hover{color:var(--text2)}
+details pre{margin-top:10px;font-family:var(--mono);font-size:12px;line-height:1.7;color:var(--text2);white-space:pre-wrap;background:var(--surface2);padding:12px 14px;border-radius:6px;border:1px solid var(--border)}
+
+.done{text-align:center;padding:56px 20px}
+.done h2{font-size:22px;font-weight:600;margin-bottom:6px}
+.done .sub{color:var(--text2);font-size:13px}
+.stats{display:flex;gap:32px;justify-content:center;margin:32px 0 36px}
+.stat b{display:block;font-size:26px;font-weight:600;line-height:1.2}
+.stat span{font-size:11px;color:var(--text3)}
+
+footer{flex-shrink:0;border-top:1px solid var(--border);padding:0 24px;height:46px;display:flex;gap:16px;align-items:center;justify-content:center;flex-wrap:wrap;font-size:12px;color:var(--text3);background:var(--surface)}
+footer .div{width:1px;height:12px;background:var(--border2)}
+kbd{display:inline-block;min-width:18px;text-align:center;padding:1px 5px;border:1px solid var(--border2);border-radius:4px;background:var(--surface2);font-family:var(--mono);font-size:10.5px;color:var(--text2);margin-right:4px;line-height:16px}
+
+.overlay{position:fixed;inset:0;background:rgba(16,24,40,.45);display:flex;align-items:center;justify-content:center;padding:24px;z-index:50}
+.overlay[hidden]{display:none}
+.box{background:var(--surface);border-radius:10px;padding:24px;width:100%;max-width:440px;box-shadow:0 20px 40px -12px rgba(16,24,40,.35);animation:in .15s ease-out}
+.box h3{font-size:16px;font-weight:600;margin-bottom:6px}
+.box p{font-size:13px;color:var(--text2);line-height:1.7;margin-bottom:14px}
+.box textarea{width:100%;min-height:88px;border:1px solid var(--border2);border-radius:6px;padding:10px 12px;font-family:var(--sans);font-size:13.5px;line-height:1.6;resize:vertical;background:var(--surface);color:var(--text);outline:none}
+.box textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.hintline{font-size:11px;color:var(--text3);margin-top:7px}
+.acts{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;align-items:center}
+.btn{padding:6px 13px;border-radius:6px;border:1px solid var(--border2);background:var(--surface);font-size:13px;cursor:pointer;color:var(--text);font-family:var(--sans);font-weight:500}
+.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn:hover{filter:brightness(.97)}
+.btn.primary:hover{filter:brightness(.94)}
+
+.help-table{width:100%;font-size:13px;border-collapse:collapse;margin-bottom:4px}
+.help-table td{padding:7px 0;border-bottom:1px solid var(--border);color:var(--text2)}
+.help-table tr:last-child td{border-bottom:none}
+.help-table td:last-child{text-align:right}
+
+@media(max-width:640px){
+header{padding:0 14px;gap:14px}
+main{padding:18px 12px 36px}
+.card{padding:18px 16px}
+h1{font-size:18px}
+footer{padding:8px 12px;height:auto;gap:10px}
+.stats{gap:20px}
+}
+@media(prefers-reduced-motion:reduce){
+.card{animation:none}
+*{transition:none!important}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="mark"></span>HumanGate</div>
+  <div class="prog"><div class="track"><i id="bar"></i></div><span id="ptext">0 / 12</span></div>
+  <button class="icon" id="helpBtn" aria-label="快捷键">?</button>
+</header>
+<main id="stage"></main>
+<footer>
+  <span><kbd>Enter</kbd>通过</span>
+  <span><kbd>X</kbd>退回</span>
+  <span><kbd>H</kbd>搁着</span>
+  <span><kbd>C</kbd>看不懂</span>
+  <span class="div"></span>
+  <span><kbd>↓</kbd>下一张</span>
+  <span><kbd>↑</kbd>上一张</span>
+  <span><kbd>?</kbd>帮助</span>
+</footer>
+<div id="overlay" class="overlay" hidden></div>
+<script>
+var BASE = [
+{id:'jwt',p:'P0',tag:'backend',age:'2 天前',cost:'30 秒',
+title:'把生产环境 JWT 过期时间从 7 天改成 2 小时',
+why:'改完所有已登录用户会被踢下线一次。要不要挑凌晨发，还是接受白天掉线？',
+steps:['确认能否接受全员重登一次','确认移动端是否要单独处理','确认回滚开关已就绪'],
+detail:'config/auth.yaml  jwt.ttl: 168h -> 2h\n影响面：web 端约 1.2 万个活跃会话，移动端 3400。\n回滚：ttl 改回 168h 并重启 auth 服务，约 40 秒。\n我已跑过本地与预发，未发现 token 解析异常。'},
+
+{id:'captcha',p:'P0',tag:'frontend',age:'今天',cost:'2 分钟',
+title:'登录页加图形验证码，挡住脚本撞库',
+why:'加验证码会掉一部分转化率。上周撞库 3 万次，但一次都没成功。要不要为了没发生的事牺牲体验？',
+steps:['拍板要不要加','如果加，选滑块还是字符','确认灰度比例'],
+detail:'上周登录接口失败 31204 次，全部来自 6 个 IP 段。\n现有限流：单 IP 20 次/分钟。\n历史注册转化率 68%，行业加验证码后普遍掉 3~8 个点。'},
+
+{id:'retry',p:'P1',tag:'backend',age:'3 天前',cost:'30 秒',
+title:'支付回调重试从固定 3 次改成指数退避',
+why:'新逻辑会让失败订单的最终状态延迟最多 40 分钟。对账任务能不能等这么久，只有你知道。',
+steps:['确认业务能否接受 40 分钟延迟','确认对账任务是否依赖回调时间'],
+detail:'旧：1min / 5min / 15min 固定三次。\n新：1 / 2 / 4 / 8 / 16 / 32 / 64 分钟，共 7 次。\n对账任务每天 02:00 跑，读的是订单终态。'},
+
+{id:'redis',p:'P1',tag:'ops',age:'5 天前',cost:'需开会',
+title:'Redis 6 升 7，要停机 15 分钟',
+why:'我评估过滚动升级，但集群只有 3 个节点，滚不动。停机窗口只能你定。',
+steps:['定停机窗口','通知受影响方','确认回滚镜像已备'],
+detail:'集群 3 主 3 从，Redis 6.2.7。\nRDB 大小 4.1G，加载预计 40 秒。\n滚动升级需 4 节点以上，当前不满足。\n回滚镜像 redis:6.2.7 已在本地 registry。'},
+
+{id:'paging',p:'P1',tag:'backend',age:'1 天前',cost:'30 秒',
+title:'给 /api/orders 加分页，默认 20 条',
+why:'有 2 个内部脚本在裸调这个接口，加分页会让它们只拿到第一页。要不要给它们开白名单？',
+steps:['确认这两个脚本能不能改','或者给它们开 no-limit 白名单'],
+detail:'调用方：admin-web（可改）、report-job（改造成本高）、bi-sync（未知）。\nbi-sync 的代码不在我可见范围。\n建议：默认分页 + 对 bi-sync 的 key 开 no-limit。'},
+
+{id:'flag',p:'P2',tag:'chore',age:'8 天前',cost:'10 秒',
+title:'清理 3 个已经没人用的 feature flag',
+why:'其中 new_checkout 我查不到引用，但怕有外部系统在读这个开关。',
+steps:['确认 new_checkout 是否真的废弃'],
+detail:'待清理：new_checkout / old_pricing / beta_nav\n前两个代码里零引用，第三个仅剩 1 处注释。\n外部系统读 flag 的情况我查不到。'},
+
+{id:'ci',p:'P1',tag:'ci',age:'4 天前',cost:'30 秒',
+title:'CI 从 12 分钟压到 5 分钟：并行 + 缓存',
+why:'需要把测试拆成 4 个 job，会让失败定位变难一点。速度换定位成本，你选。',
+steps:['确认能接受定位成本上升','确认 runner 配额够'],
+detail:'当前：单 job 串行，12m20s，其中安装依赖 4m。\n方案：4 job 并行 + 依赖缓存，预计 5m10s。\nrunner 配额：当前 4 并发，刚好够。'},
+
+{id:'runbook',p:'P2',tag:'docs',age:'12 天前',cost:'5 分钟',
+title:'补一份部署 runbook，现在只有我一个人会发版',
+why:'我写了初稿，但里面 6 个步骤我不确定是不是最新流程。你过一遍比我自己猜快。',
+steps:['过一遍这 6 个步骤','指出哪里过时了'],
+detail:'初稿在 docs/deploy.md。\n第 3 步「切流量」和第 5 步「回滚」我按旧架构写的，可能已过时。\n其余 4 步我对照了最近的发布记录。'},
+
+{id:'bug500',p:'P0',tag:'bug',age:'今天',cost:'需开会',
+title:'修一个偶发 500，一周只出现 3 次，日志不全',
+why:'复现不了。要么加日志等下次，要么直接猜着改。我倾向加日志，但那要等一周。',
+steps:['选：加日志等 1 周，还是直接改猜的那处'],
+detail:'3 次都发生在 14:00-15:00，都带同一个 header。\n栈顶是 db pool timeout，但连接数看着正常。\n怀疑点：连接池泄漏，但没有证据。'},
+
+{id:'storage',p:'P1',tag:'infra',age:'6 天前',cost:'2 分钟',
+title:'图片上传从本地盘改对象存储',
+why:'要迁移 4.2 万张历史图，迁移期间新图走哪边要定。双写还是停机，成本不一样。',
+steps:['定迁移期双写还是停机','确认存储成本'],
+detail:'历史图 4.2 万张，约 38G。\n对象存储报价约 0.12 元/G/月，月增约 4.6 元。\n双写改造约 1 天，停机迁移约 20 分钟。'},
+
+{id:'audit',p:'P2',tag:'security',age:'9 天前',cost:'30 秒',
+title:'后台加审计日志：谁改了订单金额',
+why:'会多写一张表，每天约 2 万行。保留多久、记不记字段级 diff，影响存储和查询。',
+steps:['确认保留多久','确认要不要记字段级 diff'],
+detail:'预估：2 万行/天，单行约 400 字节，年增约 2.9G。\n字段级 diff 会让单行涨到约 1.2K，年增约 8.7G。'},
+
+{id:'index',p:'P1',tag:'db',age:'3 天前',cost:'需开会',
+title:'给 orders 加复合索引，建索引期间锁表约 20 分钟',
+why:'低峰期执行也有风险，上次锁表出过事故。要不要上 online DDL 工具，得你点头。',
+steps:['定执行窗口','用 pt-online-schema-change 还是直接建'],
+detail:'表 1800 万行，目标索引 (tenant_id, status, created_at)。\n直接建：锁表约 20 分钟，低峰期可接受但上次出过事。\npt-osc：不锁表，耗时约 90 分钟，需额外磁盘约 6G。'}
+];
+
+var CARDS = BASE.slice();
+var STORE='humangate.v1';
+var decisions = {};
+try { decisions = JSON.parse(localStorage.getItem(STORE)||'{}') || {}; } catch(e){ decisions = {}; }
+
+var curId = null;
+var modal = null;
+var busy = false;
+var stage = document.getElementById('stage');
+var overlay = document.getElementById('overlay');
+var bar = document.getElementById('bar');
+var ptext = document.getElementById('ptext');
+
+function esc(s){
+  return String(s==null?'':s).replace(/[&<>"']/g,function(m){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m];
+  });
+}
+function save(){ try{ localStorage.setItem(STORE, JSON.stringify(decisions)); }catch(e){} }
+function pick(){
+  if(curId){
+    for(var i=0;i<CARDS.length;i++){
+      if(CARDS[i].id===curId && !decisions[curId]) return CARDS[i];
+    }
+  }
+  for(var j=0;j<CARDS.length;j++){ if(!decisions[CARDS[j].id]) return CARDS[j]; }
+  return null;
+}
+function doneCount(){ return Object.keys(decisions).length; }
+
+function updateProg(){
+  var d = doneCount();
+  bar.style.width = (d/CARDS.length*100)+'%';
+  ptext.textContent = d+' / '+CARDS.length;
+}
+
+function cardHTML(c){
+  var steps = (c.steps||[]).map(function(s){ return '<li>'+esc(s)+'</li>'; }).join('');
+  var tail = c.age || c.source || '';
+  var whyBlock = c.why
+    ? '<div class="why"><div class="lbl">为什么停在你这里</div><p>'+esc(c.why)+'</p></div>'
+    : '<div class="why"><div class="lbl">为什么停在你这里</div><p>这张卡没写原因——agent 该补一句。</p></div>';
+  var detailBlock = c.detail
+    ? '<details><summary>技术细节</summary><pre>'+esc(c.detail)+'</pre></details>'
+    : '';
+  var stepsBlock = steps
+    ? '<div class="ask"><div class="lbl">要你做的</div><ol>'+steps+'</ol></div>'
+    : '<div class="ask"><div class="lbl">要你做的</div><p class="empty">这张卡没写清要人做什么。按 <b>C</b> 让它补。</p></div>';
+  var costRaw = c.cost || '30 秒';
+  var costText = /^(需|要)/.test(costRaw) ? costRaw : '约 ' + costRaw;
+  return '<div class="wrap">'
+    +'<div class="hint">AGENT 交上来的活 · 一次一张 · <b>↓</b> 跳过不裁决</div>'
+    +'<article class="card" id="card">'
+    +'<div class="meta">'
+      +'<span class="pill '+(c.p||'P1').toLowerCase()+'">'+esc(c.p||'P1')+'</span>'
+      +'<span>'+esc(c.tag||'task')+'</span>'
+      +(tail?'<span class="sep"></span><span>'+esc(tail)+'</span>':'')
+      +'<span class="cost">'+esc(costText)+'</span>'
+    +'</div>'
+    +'<h1>'+esc(c.title)+'</h1>'
+    +whyBlock
+    +stepsBlock
+    +detailBlock
+    +'</article></div>';
+}
+
+function doneHTML(){
+  var vals = Object.keys(decisions).map(function(k){ return decisions[k]; });
+  function n(a){ return vals.filter(function(v){ return v.action===a; }).length; }
+  return '<div class="wrap"><div class="done">'
+    +'<h2>审完了</h2>'
+    +'<p class="sub">'+CARDS.length+' 张卡，全部有结论。</p>'
+    +'<div class="stats">'
+      +'<div class="stat"><b style="color:var(--ok)">'+n('approved')+'</b><span>通过</span></div>'
+      +'<div class="stat"><b style="color:var(--danger)">'+n('changes')+'</b><span>退回</span></div>'
+      +'<div class="stat"><b style="color:var(--text2)">'+n('hold')+'</b><span>搁着</span></div>'
+      +'<div class="stat"><b style="color:var(--warn)">'+n('clarify')+'</b><span>让它补</span></div>'
+    +'</div>'
+    +'<button class="btn" id="reset">再走一遍</button>'
+    +'</div></div>';
+}
+
+function render(){
+  var c = pick();
+  if(!c){
+    curId = null;
+    stage.innerHTML = doneHTML();
+    updateProg();
+    var r = document.getElementById('reset');
+    if(r) r.onclick = function(){ decisions = {}; save(); curId = null; render(); };
+    return;
+  }
+  curId = c.id;
+  stage.innerHTML = cardHTML(c);
+  stage.scrollTop = 0;
+  updateProg();
+}
+
+function advance(dir){
+  var idx = -1;
+  for(var i=0;i<CARDS.length;i++){ if(CARDS[i].id===curId){ idx=i; break; } }
+  var j = idx + dir;
+  while(j>=0 && j<CARDS.length){
+    if(!decisions[CARDS[j].id]){ curId = CARDS[j].id; render(); return; }
+    j += dir;
+  }
+  for(var k=0;k<CARDS.length;k++){
+    if(!decisions[CARDS[k].id]){ curId = CARDS[k].id; render(); return; }
+  }
+  render();
+}
+
+function decide(action, note){
+  if(busy) return;
+  var c = pick();
+  if(!c) return;
+  busy = true;
+  decisions[c.id] = {action:action, note:note||'', at:Date.now()};
+  save();
+  pushDecision(c.id, action, note);
+  var card = document.getElementById('card');
+  if(card){
+    card.style.transition = 'opacity .15s ease, transform .15s ease';
+    card.style.opacity = '0';
+    card.style.transform = 'translateY(-4px)';
+  }
+  setTimeout(function(){ busy = false; advance(1); }, 160);
+}
+
+function pushDecision(id, action, note){
+  if(location.protocol === 'file:' || !window.fetch) return;
+  try{
+    fetch('/api/decide', {
+      method:'POST',
+      headers:{'content-type':'application/json'},
+      body: JSON.stringify({id:id, action:action, note:note||''})
+    }).catch(function(){});
+  }catch(e){}
+}
+
+function norm(c){
+  return {
+    id: c.id,
+    title: c.title,
+    why: c.why || '',
+    steps: Array.isArray(c.steps) ? c.steps : [],
+    detail: c.detail || '',
+    p: c.p || c.priority || 'P1',
+    cost: c.cost || '30 秒',
+    tag: c.tag || 'task',
+    age: c.age || '',
+    source: c.source || ''
+  };
+}
+
+function load(){
+  var forceDemo = /[?&]demo\b/.test(location.search);
+  if(forceDemo || location.protocol === 'file:' || !window.fetch){
+    CARDS = BASE.map(norm); render(); return;
+  }
+  fetch('/api/cards', {cache:'no-store'})
+    .then(function(r){ return r.ok ? r.json() : []; })
+    .then(function(extra){
+      var real = Array.isArray(extra) ? extra : [];
+      CARDS = (real.length ? real : BASE).map(norm);
+      render();
+    })
+    .catch(function(){ CARDS = BASE.map(norm); render(); });
+}
+
+function closeModal(){
+  modal = null;
+  overlay.hidden = true;
+  overlay.innerHTML = '';
+}
+
+function submitClarify(){
+  var ta = document.getElementById('ct');
+  if(!ta) return;
+  var v = ta.value.trim();
+  if(!v){ ta.focus(); return; }
+  closeModal();
+  decide('clarify', v);
+}
+
+function openClarify(){
+  var c = pick();
+  if(!c) return;
+  modal = 'clarify';
+  overlay.hidden = false;
+  overlay.innerHTML = '<div class="box">'
+    +'<h3>卡在哪？</h3>'
+    +'<p>写一句就行。这句话会变成下一轮的任务描述交给 agent，比「跳过」有用得多。</p>'
+    +'<textarea id="ct" placeholder="比如：不确定 new_checkout 有没有外部系统在读"></textarea>'
+    +'<div class="hintline"><kbd>Enter</kbd> 交回 · <kbd>Shift+Enter</kbd> 换行 · <kbd>Esc</kbd> 取消</div>'
+    +'<div class="acts"><button class="btn" id="cx">取消</button>'
+    +'<button class="btn primary" id="cok">交回去让它补</button></div></div>';
+  var ta = document.getElementById('ct');
+  ta.focus();
+  document.getElementById('cx').onclick = closeModal;
+  document.getElementById('cok').onclick = submitClarify;
+}
+
+function openHelp(){
+  modal = 'help';
+  overlay.hidden = false;
+  overlay.innerHTML = '<div class="box">'
+    +'<h3>键盘</h3>'
+    +'<p>这个界面只用键盘。手不离位，一张一张过。</p>'
+    +'<table class="help-table">'
+    +'<tr><td><kbd>Enter</kbd></td><td>通过，让它上线</td></tr>'
+    +'<tr><td><kbd>X</kbd></td><td>退回，还得改</td></tr>'
+    +'<tr><td><kbd>H</kbd></td><td>搁着，今天不碰</td></tr>'
+    +'<tr><td><kbd>C</kbd></td><td>看不懂 —— 写一句卡在哪，交回去让它补</td></tr>'
+    +'<tr><td><kbd>&#8595;</kbd> / <kbd>J</kbd></td><td>下一张（不裁决也能跳）</td></tr>'
+    +'<tr><td><kbd>&#8593;</kbd> / <kbd>K</kbd></td><td>上一张</td></tr>'
+    +'<tr><td><kbd>?</kbd></td><td>这个面板</td></tr>'
+    +'<tr><td><kbd>Esc</kbd></td><td>关掉弹窗</td></tr>'
+    +'</table>'
+    +'<div class="acts"><button class="btn primary" id="hok">知道了</button></div></div>';
+  var ok = document.getElementById('hok');
+  ok.onclick = closeModal;
+  ok.focus();
+}
+
+document.getElementById('helpBtn').onclick = openHelp;
+
+document.addEventListener('keydown', function(e){
+  if(modal === 'clarify'){
+    if(e.isComposing || e.keyCode === 229) return;
+    if(e.key === 'Escape'){ e.preventDefault(); closeModal(); return; }
+    if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); submitClarify(); }
+    return;
+  }
+  if(modal === 'help'){
+    if(e.key === 'Escape' || e.key === 'Enter'){ e.preventDefault(); closeModal(); }
+    return;
+  }
+  if(busy) return;
+
+  var t = e.target || {};
+  var tag = (t.tagName||'').toLowerCase();
+  if(tag === 'input' || tag === 'textarea' || t.isContentEditable) return;
+  if(e.metaKey || e.ctrlKey || e.altKey) return;
+
+  var k = e.key;
+  if(k === 'Enter'){ e.preventDefault(); decide('approved'); }
+  else if(k === 'x' || k === 'X'){ e.preventDefault(); decide('changes'); }
+  else if(k === 'h' || k === 'H'){ e.preventDefault(); decide('hold'); }
+  else if(k === 'c' || k === 'C'){ e.preventDefault(); openClarify(); }
+  else if(k === 'ArrowDown' || k === 'j' || k === 'J'){ e.preventDefault(); advance(1); }
+  else if(k === 'ArrowUp' || k === 'k' || k === 'K'){ e.preventDefault(); advance(-1); }
+  else if(k === '?'){ e.preventDefault(); openHelp(); }
+});
+
+overlay.addEventListener('click', function(e){ if(e.target === overlay) closeModal(); });
+
+load();
+</script>
+</body>
+</html>

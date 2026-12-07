@@ -1,0 +1,27 @@
+{
+  "name": "humangate",
+  "version": "0.1.0",
+  "description": "The review queue for your AI agents",
+  "bin": {
+    "humangate": "bin/humangate.js"
+  },
+  "scripts": {
+    "start": "node bin/humangate.js"
+  },
+  "files": [
+    "bin",
+    "public",
+    "README.md"
+  ],
+  "keywords": [
+    "ai-agents",
+    "human-in-the-loop",
+    "review",
+    "queue",
+    "cli"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
+}
